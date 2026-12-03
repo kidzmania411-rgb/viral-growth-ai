@@ -306,66 +306,100 @@ function bestThumbnail(video) {
   return t.maxres?.url || t.standard?.url || t.high?.url || t.medium?.url || t.default?.url || "";
 }
 
+
 async function getGeminiAnalysis(key, input) {
   const prompt = `You are a careful YouTube SEO auditor and growth strategist.
 Analyze ONLY the supplied public metadata. Do not claim to know CTR, retention, impressions, traffic sources, revenue, or private competitor analytics.
-Do not promise virality or ranking. Scores are practical metadata/content-packaging diagnostics, not YouTube's official score.
-Give specific corrections. Keep each video recommendation tied to its actual videoId.
+Do not promise virality or ranking.
 Return valid JSON only with this shape:
 {
  "channelSeoScore": 0,
- "channelRecommendations": ["..."],
+ "channelRecommendations": [],
  "videoAudits": [
-  {"videoId":"", "seoScore":0, "priority":"High|Medium|Low", "issues":["..."],
-   "suggestedTitles":["...","...","..."], "suggestedDescription":"...",
-   "suggestedTags":["..."], "thumbnailAdvice":"..."}
+  {"videoId":"","seoScore":0,"priority":"High|Medium|Low","issues":[],"suggestedTitles":[],"suggestedDescription":"","suggestedTags":[],"thumbnailAdvice":""}
  ],
- "competitorStrategy":["..."],
- "contentGaps":["..."],
- "findings":["..."],
- "experiments":["..."],
- "seoStrategy":["..."],
- "actionPlan7Days":["..."],
- "actionPlan30Days":["..."]
+ "competitorStrategy": [],
+ "contentGaps": [],
+ "findings": [],
+ "experiments": [],
+ "seoStrategy": [],
+ "actionPlan7Days": [],
+ "actionPlan30Days": []
 }
-For each supplied video, return one videoAudits entry. Suggested titles must be truthful to the original video topic, not clickbait. Description should be ready to edit/paste, include a natural opening summary and relevant keywords without stuffing. Tags should be relevant, not excessive. Competitor strategy should describe observable public patterns only. Return concise but useful recommendations.
+For each supplied video, return one videoAudits entry. Keep suggestions truthful and specific.
 DATA:
 ${JSON.stringify(input)}`;
 
-  const response = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": key
-      },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.35,
-          maxOutputTokens: 12000
+  const endpoint =
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
+
+  let lastError = "";
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": key
+        },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.35,
+            maxOutputTokens: 12000
+          }
+        })
+      });
+
+      const result = await response.json();
+
+      if (response.ok) {
+        const output = result.candidates?.[0]?.content?.parts
+          ?.map(p => p.text || "").join("").trim();
+
+        if (!output) {
+          throw new Error("Gemini returned an empty response.");
         }
-      })
+
+        try {
+          return JSON.parse(output);
+        } catch (_) {
+          const cleaned = output
+            .replace(/^```(?:json)?\s*/i, "")
+            .replace(/\s*```$/, "");
+          return JSON.parse(cleaned);
+        }
+      }
+
+      lastError = result.error?.message ||
+        `Gemini request failed (${response.status}).`;
+
+      const retryable = [429, 500, 502, 503, 504]
+        .includes(response.status);
+
+      if (!retryable || attempt === 3) {
+        throw new Error(lastError);
+      }
+    } catch (error) {
+      lastError = error.message || "Gemini request failed.";
+
+      if (
+        attempt === 3 ||
+        !/503|429|500|502|504|overload|temporar|fetch/i.test(lastError)
+      ) {
+        throw error;
+      }
     }
-  );
 
-  const result = await response.json();
-  if (!response.ok) {
-    throw new Error(result.error?.message || `Gemini request failed (${response.status}).`);
+    const delay = 2000 * Math.pow(2, attempt);
+    await new Promise(resolve => setTimeout(resolve, delay));
   }
 
-  const text = result.candidates?.[0]?.content?.parts
-    ?.map(p => p.text || "").join("").trim();
-  if (!text) throw new Error("Gemini returned an empty analysis. Try a smaller video limit.");
-  try {
-    return JSON.parse(text);
-  } catch (_) {
-    const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-    return JSON.parse(cleaned);
-  }
+  throw new Error(lastError || "Gemini is temporarily unavailable. Please try again.");
 }
+
 
 async function yt(path, key) {
   const response = await fetch(
