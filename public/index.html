@@ -1,117 +1,159 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1020">
 <title>Viral Growth AI — YouTube Intelligence</title>
 <style>
-:root{--bg:#0b1020;--panel:#121a2d;--panel2:#172238;--line:#263550;--muted:#9aabc4;--text:#f5f7fb;--red:#ff334f;--cyan:#57d7e8;--green:#48d597}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#1c2944 0,transparent 40%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,Arial,sans-serif}
-.wrap{max-width:1160px;margin:auto;padding:24px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:32px}.brand{display:flex;gap:11px;align-items:center;font-weight:800;letter-spacing:.3px}.logo{background:var(--red);width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:19px}.pill{border:1px solid #285c53;color:#7de2b7;border-radius:30px;padding:6px 11px;font-size:12px}
-.hero{display:grid;grid-template-columns:1.35fr .65fr;gap:22px;align-items:stretch;margin-bottom:22px}.hero-main,.hero-side,.panel{background:linear-gradient(145deg,#151f35,#10182a);border:1px solid var(--line);border-radius:20px;padding:25px}.eyebrow{color:var(--cyan);text-transform:uppercase;font-size:11px;font-weight:800;letter-spacing:1.7px}.hero h1{font-size:clamp(30px,5vw,48px);line-height:1.08;margin:12px 0}.hero p{color:var(--muted);max-width:650px}.hero-side{display:flex;flex-direction:column;justify-content:center;background:linear-gradient(145deg,#361b2a,#19182d)}.metric{font-size:34px;font-weight:800}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{margin-bottom:18px}.panel h2{font-size:18px;margin:0 0 5px}.sub{color:var(--muted);font-size:13px;margin:0 0 18px}.field{display:flex;flex-direction:column;gap:7px;margin:12px 0}.field label{font-size:12px;color:#c5d0e0;font-weight:700}.field input{width:100%;background:#0b1324;border:1px solid #30415e;color:white;padding:13px 14px;border-radius:11px;outline:none}.field input:focus{border-color:var(--cyan)}.row{display:flex;gap:10px}.row>*{flex:1}.btn{border:0;border-radius:11px;padding:13px 16px;background:var(--red);color:white;font-weight:800;cursor:pointer}.btn.secondary{background:#22314c;border:1px solid #354967}.btn:disabled{opacity:.55;cursor:wait}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.status{font-size:12px;color:var(--muted);margin-top:10px;min-height:18px}.features{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}.feature{background:#111b2e;border:1px solid var(--line);border-radius:15px;padding:15px}.feature b{display:block;margin:8px 0 3px}.feature span{font-size:12px;color:var(--muted)}.icon{font-size:20px}.results{display:none}.result-head{display:flex;justify-content:space-between;gap:12px;align-items:center}.tag{font-size:11px;border-radius:20px;padding:5px 9px;background:#173b35;color:#76e1b3}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}.mini{background:#0d1628;border:1px solid var(--line);border-radius:13px;padding:14px}.mini strong{display:block;font-size:22px}.mini small{color:var(--muted)}.report{background:#0d1628;border:1px solid var(--line);padding:15px;border-radius:13px;margin-top:12px}.report h3{margin:0 0 8px;font-size:15px}.report ul{margin:8px 0 0;padding-left:19px;color:#c6d1e2}.report li{margin:6px 0}.warning{border-left:3px solid #f4b64f;padding:10px 13px;background:#2a2418;border-radius:7px;color:#f3d79d;font-size:12px;margin-top:14px}.footer{color:#71829c;font-size:12px;text-align:center;padding:22px}
-@media(max-width:760px){.wrap{padding:15px}.hero,.grid{grid-template-columns:1fr}.features{grid-template-columns:1fr 1fr}.cards{grid-template-columns:1fr}.top{margin-bottom:20px}.hero-main,.hero-side,.panel{padding:18px}.row{flex-direction:column}}
-</style></head>
-<body><main class="wrap">
+:root{--bg:#0b1020;--panel:#121a2d;--panel2:#172238;--line:#263550;--muted:#9aabc4;--text:#f5f7fb;--red:#ff334f;--cyan:#57d7e8;--green:#48d597;--amber:#f4b64f}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#1c2944 0,transparent 40%),var(--bg);color:var(--text);font:15px/1.55 Inter,system-ui,Arial,sans-serif}
+.wrap{max-width:1160px;margin:auto;padding:24px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:28px;gap:12px}.brand{display:flex;gap:11px;align-items:center;font-weight:800;letter-spacing:.3px}.logo{background:var(--red);width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:19px}.pill{border:1px solid #285c53;color:#7de2b7;border-radius:30px;padding:6px 11px;font-size:12px}
+.hero{display:grid;grid-template-columns:1.35fr .65fr;gap:22px;align-items:stretch;margin-bottom:22px}.hero-main,.hero-side,.panel{background:linear-gradient(145deg,#151f35,#10182a);border:1px solid var(--line);border-radius:20px;padding:25px}.eyebrow{color:var(--cyan);text-transform:uppercase;font-size:11px;font-weight:800;letter-spacing:1.7px}.hero h1{font-size:clamp(30px,5vw,48px);line-height:1.08;margin:12px 0}.hero p{color:var(--muted);max-width:650px}.hero-side{display:flex;flex-direction:column;justify-content:center;background:linear-gradient(145deg,#361b2a,#19182d)}.metric{font-size:34px;font-weight:800}.muted,.sub{color:var(--muted)}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{margin-bottom:18px}.panel h2{font-size:18px;margin:0 0 5px}.sub{font-size:13px;margin:0 0 18px}.field{display:flex;flex-direction:column;gap:7px;margin:12px 0}.field label{font-size:12px;color:#c5d0e0;font-weight:700}.field input,.field textarea{width:100%;background:#0b1324;border:1px solid #30415e;color:white;padding:13px 14px;border-radius:11px;outline:none;font:inherit}.field input:focus,.field textarea:focus{border-color:var(--cyan)}.btn{border:0;border-radius:11px;padding:13px 16px;background:var(--red);color:white;font-weight:800;cursor:pointer}.btn.secondary{background:#22314c;border:1px solid #354967}.btn:disabled{opacity:.55;cursor:wait}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.status{font-size:12px;color:var(--muted);margin-top:10px;min-height:18px}.features{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}.feature{background:#111b2e;border:1px solid var(--line);border-radius:15px;padding:15px}.feature b{display:block;margin:8px 0 3px}.feature span{font-size:12px;color:var(--muted)}.icon{font-size:20px}
+.results{display:none}.result-head{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.tag{font-size:11px;border-radius:20px;padding:5px 9px;background:#173b35;color:#76e1b3}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px}.mini{background:#0d1628;border:1px solid var(--line);border-radius:13px;padding:14px;min-width:0}.mini strong{display:block;font-size:22px;overflow-wrap:anywhere}.mini small{color:var(--muted)}
+.section-title{font-size:16px;margin:22px 0 9px}.report{background:#0d1628;border:1px solid var(--line);padding:15px;border-radius:13px;margin-top:12px;overflow-wrap:anywhere}.report h3{margin:0 0 8px;font-size:15px}.report ul{margin:8px 0 0;padding-left:19px;color:#c6d1e2}.report li{margin:6px 0}.score-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.score{width:76px;height:76px;border:5px solid var(--cyan);border-radius:50%;display:grid;place-items:center;font-size:23px;font-weight:800;flex:none}.score small{font-size:10px;color:var(--muted)}.video-card{background:#0d1628;border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}.video-top{display:flex;gap:13px;align-items:flex-start}.thumb{width:132px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#18243a;flex:none}.video-card h4{margin:0 0 5px;font-size:14px}.video-meta{font-size:12px;color:var(--muted)}.video-columns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.subbox{background:#121d32;border-radius:10px;padding:11px;min-width:0}.subbox b{font-size:12px;color:var(--cyan)}.subbox p{margin:6px 0 0;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}.copy{background:#22314c;color:#dce8f7;border:1px solid #354967;border-radius:8px;padding:7px 10px;font-size:12px;cursor:pointer;margin-top:8px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}.chip{font-size:11px;background:#1a2a43;border:1px solid #30415e;padding:4px 8px;border-radius:20px;color:#d5e1f0}.warning{border-left:3px solid var(--amber);padding:10px 13px;background:#2a2418;border-radius:7px;color:#f3d79d;font-size:12px;margin-top:14px}.empty{color:var(--muted);font-size:13px}.footer{color:#71829c;font-size:12px;text-align:center;padding:22px}.hidden{display:none!important}
+@media(max-width:760px){.wrap{padding:15px}.hero,.grid{grid-template-columns:1fr}.features{grid-template-columns:1fr 1fr}.cards{grid-template-columns:1fr 1fr}.top{margin-bottom:20px}.hero-main,.hero-side,.panel{padding:18px}.video-columns{grid-template-columns:1fr}.thumb{width:105px}}
+@media(max-width:420px){.cards{grid-template-columns:1fr 1fr}.video-top{gap:9px}.thumb{width:88px}}
+</style>
+</head>
+<body>
+<main class="wrap">
 <header class="top"><div class="brand"><div class="logo">▶</div><div>VIRAL GROWTH <span style="color:var(--red)">AI</span></div></div><div class="pill">● CREATOR INTELLIGENCE</div></header>
-<section class="hero"><div class="hero-main"><div class="eyebrow">Your YouTube growth command center</div><h1>Stop guessing.<br><span style="color:var(--red)">Grow with evidence.</span></h1><p>Audit your channel, benchmark competitors, find content gaps and turn the findings into a practical growth plan.</p><div class="actions"><button class="btn" onclick="document.querySelector('#channel').focus()">Start channel audit ↓</button><button class="btn secondary" onclick="connectYoutube()">Connect YouTube account</button></div><div class="status" id="oauthStatus">Account connection requires your website owner's Google OAuth setup.</div></div>
+<section class="hero"><div class="hero-main"><div class="eyebrow">Your YouTube growth command center</div><h1>Stop guessing.<br><span style="color:var(--red)">Grow with evidence.</span></h1><p>Audit your channel, benchmark competitors, find content gaps and turn the findings into a practical growth plan.</p><div class="actions"><button class="btn" onclick="document.querySelector('#channel').focus()">Start channel audit ↓</button><button class="btn secondary" onclick="connectYoutube()">Connect YouTube account</button></div><div class="status" id="oauthStatus">Private analytics require Google OAuth setup.</div></div>
 <div class="hero-side"><div class="eyebrow">The mission</div><div class="metric">Better videos.<br>More discovery.</div><p class="muted">No fake viral promises. Just data-backed experiments that improve your odds.</p><div class="pill" style="width:max-content">Channel + competitor analysis</div></div></section>
-<section class="features"><div class="feature"><div class="icon">🔎</div><b>Channel audit</b><span>Views, topics, cadence and metadata</span></div><div class="feature"><div class="icon">🕵️</div><b>Competitor research</b><span>Public videos and format patterns</span></div><div class="feature"><div class="icon">🚀</div><b>Growth experiments</b><span>Hooks, ideas and retention structure</span></div><div class="feature"><div class="icon">⌕</div><b>SEO assistant</b><span>Titles, descriptions and keywords</span></div></section>
+<section class="features"><div class="feature"><div class="icon">🔎</div><b>Channel SEO</b><span>Channel metadata and score</span></div><div class="feature"><div class="icon">🎬</div><b>Video audits</b><span>SEO issues and improvements</span></div><div class="feature"><div class="icon">🕵️</div><b>Competitors</b><span>Public videos and patterns</span></div><div class="feature"><div class="icon">🚀</div><b>Growth plans</b><span>7-day and 30-day actions</span></div></section>
 <section class="grid">
-<div class="panel"><h2>1. Your YouTube channel</h2><p class="sub">Paste a channel URL or @handle. Connect your account to include private analytics.</p><div class="field"><label for="channel">CHANNEL URL OR HANDLE</label><input id="channel" placeholder="https://youtube.com/@YourChannel"></div><div class="field"><label for="competitors">COMPETITOR CHANNELS (up to 5, one per line)</label><textarea id="competitors" rows="4" placeholder="https://youtube.com/@CompetitorOne&#10;https://youtube.com/@CompetitorTwo" style="width:100%;background:#0b1324;border:1px solid #30415e;color:white;padding:13px;border-radius:11px;resize:vertical"></textarea></div><div class="actions"><button class="btn" id="analyze" onclick="analyze()">Analyze my channel</button><button class="btn secondary" onclick="loadDemo()">View demo report</button></div><div class="status" id="status"></div></div>
-<div class="panel"><h2>2. What you'll get</h2><p class="sub">An actionable report—not just a dashboard full of numbers.</p><div class="report"><h3>Channel health check</h3><ul><li>Best-performing topics and video formats</li><li>Publishing consistency and recent momentum</li><li>Title, description and thumbnail opportunities</li></ul></div><div class="report"><h3>Competitor gap analysis</h3><ul><li>Topics competitors cover that you don't</li><li>Patterns in their top public videos</li><li>Ideas to differentiate instead of copying</li></ul></div><div class="report"><h3>7-day action plan</h3><ul><li>Prioritized video experiments</li><li>Hooks, title options and SEO suggestions</li><li>Metrics to review after publishing</li></ul></div></div>
+<div class="panel"><h2>1. Your YouTube channel</h2><p class="sub">Paste a channel URL or @handle. Add up to five competitors; leave blank to let the backend try discovery.</p>
+<div class="field"><label for="channel">CHANNEL URL OR HANDLE</label><input id="channel" placeholder="https://youtube.com/@YourChannel"></div>
+<div class="field"><label for="competitors">COMPETITOR CHANNELS (up to 5, one per line)</label><textarea id="competitors" rows="4" placeholder="https://youtube.com/@CompetitorOne&#10;https://youtube.com/@CompetitorTwo"></textarea></div>
+<div class="field"><label for="videoLimit">NUMBER OF YOUR VIDEOS TO REVIEW</label><select id="videoLimit" style="background:#0b1324;border:1px solid #30415e;color:white;padding:12px;border-radius:10px"><option value="10">10 videos (faster test)</option><option value="25">25 videos</option><option value="50" selected>50 videos</option><option value="100">100 videos (larger request)</option></select></div>
+<div class="actions"><button class="btn" id="analyze" onclick="analyze()">Analyze my channel</button><button class="btn secondary" onclick="loadDemo()">View demo report</button></div><div class="status" id="status"></div></div>
+<div class="panel"><h2>2. What you'll get</h2><p class="sub">A practical report from public channel and video data.</p>
+<div class="report"><h3>Channel SEO audit</h3><ul><li>Channel score, missing metadata and recommendations</li><li>Individual video SEO scores and issues</li><li>Suggested titles, descriptions, tags and thumbnail advice</li></ul></div>
+<div class="report"><h3>Competitor intelligence</h3><ul><li>Competitor channels and top public videos returned by the API</li><li>Observable topic patterns and potential content gaps</li><li>Ideas to differentiate rather than copy</li></ul></div>
+<div class="report"><h3>Action plans</h3><ul><li>Prioritized experiments and SEO strategy</li><li>7-day and 30-day action plans</li><li>Copy-ready suggestions to edit before publishing</li></ul></div></div>
 </section>
-<section class="panel results" id="results"><div class="result-head"><div><h2>Channel intelligence report</h2><p class="sub" id="reportLabel">Demo report</p></div><span class="tag">REPORT READY</span></div><div class="cards"><div class="mini"><strong id="videos">—</strong><small>Videos reviewed</small></div><div class="mini"><strong id="competitorCount">—</strong><small>Competitors included</small></div><div class="mini"><strong id="ideas">—</strong><small>Content experiments</small></div></div><div class="report"><h3>What to investigate first</h3><ul id="findings"></ul></div><div class="report"><h3>Suggested next experiments</h3><ul id="actionsList"></ul></div><div class="warning">This preview uses illustrative demo findings. Live analysis requires the backend and API credentials to be configured. Public competitor data cannot reveal their private click-through rate, retention, revenue or traffic sources.</div></section>
-<div class="footer">Viral Growth AI • Built as a starter website • Views and virality are never guaranteed.</div>
+<section class="panel results" id="results">
+<div class="result-head"><div><h2>Channel intelligence report</h2><p class="sub" id="reportLabel">Live analysis</p></div><span class="tag" id="reportStatus">REPORT READY</span></div>
+<div class="cards">
+<div class="mini"><strong id="channelScore">—</strong><small>Channel SEO score / 100</small></div>
+<div class="mini"><strong id="videos">—</strong><small>Videos reviewed</small></div>
+<div class="mini"><strong id="competitorCount">—</strong><small>Competitors included</small></div>
+<div class="mini"><strong id="ideas">—</strong><small>Experiments</small></div>
+</div>
+<div class="report"><h3>Channel SEO health</h3><div class="score-row"><div class="score" id="scoreCircle">—</div><div><b id="channelName">Channel report</b><p class="video-meta" id="channelStats"></p></div></div><ul id="channelIssues"></ul><ul id="channelRecommendations"></ul></div>
+<h3 class="section-title">Key findings</h3><div class="report"><ul id="findings"></ul></div>
+<h3 class="section-title">Your video-by-video SEO audits</h3><p class="sub">Each video includes the score and suggestions returned by the analysis backend.</p><div id="videoAudits"></div>
+<h3 class="section-title">Competitor intelligence</h3><div id="competitorReports"></div>
+<h3 class="section-title">Competitor strategy</h3><div class="report"><ul id="competitorStrategy"></ul></div>
+<h3 class="section-title">Content gaps and opportunities</h3><div class="report"><ul id="contentGaps"></ul></div>
+<h3 class="section-title">SEO strategy</h3><div class="report"><ul id="seoStrategy"></ul></div>
+<h3 class="section-title">Growth experiments</h3><div class="report"><ul id="experiments"></ul></div>
+<div class="grid" style="margin-top:18px"><div class="report"><h3>7-day action plan</h3><ul id="plan7"></ul></div><div class="report"><h3>30-day action plan</h3><ul id="plan30"></ul></div></div>
+<div class="report"><h3>Important limitations</h3><ul id="limitations"></ul></div>
+<div class="warning">SEO scores are diagnostic guidance, not YouTube's official ranking score. Public data cannot reveal private CTR, impressions, retention, revenue or traffic sources. No tool can guarantee views or virality. Review AI suggestions for accuracy before publishing.</div>
+</section>
+<div class="footer">Viral Growth AI • Public-data YouTube analysis • Views and virality are never guaranteed.</div>
 </main>
-
 <script>
 async function analyze(){
  const channel=document.getElementById('channel').value.trim();
- const comps=document.getElementById('competitors').value
-   .split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
- const status=document.getElementById('status');
- const btn=document.getElementById('analyze');
-
+ const comps=document.getElementById('competitors').value.split('\n').map(x=>x.trim()).filter(Boolean);
+ const maxVideos=Number(document.getElementById('videoLimit').value);
+ const status=document.getElementById('status'),btn=document.getElementById('analyze');
  if(!channel){status.textContent='Please enter your YouTube channel URL or handle.';return}
  if(comps.length>5){status.textContent='Please enter no more than five competitor channels.';return}
-
- btn.disabled=true;
- status.textContent='Analyzing your channel and competitors...';
-
+ btn.disabled=true;status.textContent='Reading public channel data and preparing AI analysis…';
+ document.getElementById('reportStatus').textContent='ANALYZING';
  try{
-  const r=await fetch('/api/analyze',{
-   method:'POST',
-   headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({channel,competitors:comps})
-  });
-
+  const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel,competitors:comps,maxVideos})});
   const data=await r.json();
-  if(!r.ok) throw new Error(data.error||'Analysis failed. Please try again.');
-
-  render(data,false);
-  status.textContent='Live analysis complete!';
+  if(!r.ok)throw new Error(data.error||`Analysis failed (${r.status})`);
+  if(!data.success)throw new Error(data.error||'The backend did not return a successful report.');
+  render(data);status.textContent='Live analysis complete.';document.getElementById('reportStatus').textContent='LIVE REPORT';
  }catch(e){
-  status.textContent=e.message||'Could not connect to the analysis service.';
- }finally{
-  btn.disabled=false;
- }
+  status.textContent=e.message.includes('Failed to fetch')?'Could not reach the analysis API. Check that your Cloudflare Worker is deployed.':e.message;
+  document.getElementById('reportStatus').textContent='ANALYSIS ERROR';
+ }finally{btn.disabled=false}
 }
-
-function render(d,isDemo=false){
- document.getElementById('results').style.display='block';
- document.getElementById('reportLabel').textContent=d.channelTitle||'Channel report';
- document.getElementById('videos').textContent=d.videosReviewed??'—';
- document.getElementById('competitorCount').textContent=d.competitorsReviewed??0;
- document.getElementById('ideas').textContent=(d.experiments||[]).length;
-
- document.getElementById('findings').innerHTML=
-  (d.findings||[]).map(x=>'<li>'+escapeHtml(x)+'</li>').join('');
-
- document.getElementById('actionsList').innerHTML=
-  (d.experiments||[]).map(x=>'<li>'+escapeHtml(x)+'</li>').join('');
-
- const warning=document.querySelector('#results .warning');
- if(warning) warning.style.display=isDemo?'block':'none';
-
- document.getElementById('results').scrollIntoView({behavior:'smooth'});
+function setList(id,items,emptyText='No recommendations were returned.'){
+ const el=document.getElementById(id);el.replaceChildren();
+ const values=Array.isArray(items)?items:[];
+ if(!values.length){const li=document.createElement('li');li.className='empty';li.textContent=emptyText;el.appendChild(li);return}
+ values.forEach(item=>{const li=document.createElement('li');li.textContent=typeof item==='string'?item:JSON.stringify(item);el.appendChild(li)});
 }
-
+function setText(id,value,fallback='—'){document.getElementById(id).textContent=(value===undefined||value===null||value==='')?fallback:String(value)}
+function render(d){
+ const results=document.getElementById('results');results.style.display='block';
+ setText('reportLabel',d.channelTitle||'Channel report');
+ setText('channelScore',d.channelSeoScore??'—');setText('scoreCircle',d.channelSeoScore??'—');
+ setText('videos',d.videosReviewed??0);setText('competitorCount',d.competitorsReviewed??0);
+ setText('ideas',(d.experiments||[]).length);
+ setText('channelName',d.channelTitle||'Your channel');
+ setText('channelStats',`${Number(d.subscriberCount||0).toLocaleString()} subscribers • ${Number(d.viewCount||0).toLocaleString()} total views • ${Number(d.totalPublicVideos||0).toLocaleString()} public video count`);
+ const ca=d.channelAudit||{};
+ setList('channelIssues',ca.issues||[], 'No channel metadata issues were returned.');
+ setList('channelRecommendations',ca.aiRecommendations||[], 'No additional AI channel recommendations were returned.');
+ setList('findings',d.findings||[]);
+ setList('competitorStrategy',d.competitorStrategy||[]);
+ setList('contentGaps',d.contentGaps||[]);
+ setList('seoStrategy',d.seoStrategy||[]);
+ setList('experiments',d.experiments||[]);
+ setList('plan7',d.actionPlan7Days||[]);
+ setList('plan30',d.actionPlan30Days||[]);
+ setList('limitations',d.limitations||[]);
+ renderVideos(d.videos||[]);renderCompetitors(d.competitors||[]);
+ results.scrollIntoView({behavior:'smooth'});
+}
+function renderVideos(videos){
+ const root=document.getElementById('videoAudits');root.replaceChildren();
+ if(!videos.length){root.textContent='No video audits were returned.';return}
+ videos.forEach(v=>{
+  const card=document.createElement('article');card.className='video-card';
+  const top=document.createElement('div');top.className='video-top';
+  if(v.thumbnailUrl){const img=document.createElement('img');img.className='thumb';img.src=v.thumbnailUrl;img.alt='Video thumbnail';img.loading='lazy';top.appendChild(img)}
+  const info=document.createElement('div');info.style.flex='1';
+  const h=document.createElement('h4');h.textContent=v.title||'Untitled video';info.appendChild(h);
+  const meta=document.createElement('div');meta.className='video-meta';meta.textContent=`SEO score: ${v.seoScore??'—'}/100 • ${Number(v.views||0).toLocaleString()} views • Priority: ${v.priority||'Review'}`;info.appendChild(meta);top.appendChild(info);card.appendChild(top);
+  const issues=document.createElement('div');issues.className='subbox';issues.style.marginTop='11px';const issueTitle=document.createElement('b');issueTitle.textContent='Issues to fix';issues.appendChild(issueTitle);const ul=document.createElement('ul');(v.issues||[]).forEach(x=>{const li=document.createElement('li');li.textContent=x;ul.appendChild(li)});if(!ul.children.length){const li=document.createElement('li');li.textContent='No specific issues returned.';ul.appendChild(li)}issues.appendChild(ul);card.appendChild(issues);
+  const cols=document.createElement('div');cols.className='video-columns';
+  const titles=makeSubbox('Suggested titles',(v.suggestedTitles||[]).join('\n'),true);
+  const desc=makeSubbox('Suggested description',v.suggestedDescription||'No description suggestion returned.',false);
+  const thumb=makeSubbox('Thumbnail advice',v.thumbnailAdvice||'No thumbnail advice returned.',false);
+  const tags=makeSubbox('Suggested tags',(v.suggestedTags||[]).join(', '),true);
+  cols.append(titles,desc,thumb,tags);card.appendChild(cols);root.appendChild(card);
+ });
+}
+function makeSubbox(label,value,copyable){
+ const box=document.createElement('div');box.className='subbox';const b=document.createElement('b');b.textContent=label;box.appendChild(b);
+ const p=document.createElement('p');p.textContent=value||'No suggestion returned.';box.appendChild(p);
+ if(copyable&&value){const btn=document.createElement('button');btn.className='copy';btn.textContent='Copy';btn.onclick=()=>copyText(value);box.appendChild(btn)}
+ return box;
+}
+function renderCompetitors(items){
+ const root=document.getElementById('competitorReports');root.replaceChildren();
+ if(!items.length){root.textContent='No competitor results were returned.';return}
+ items.forEach(c=>{
+  const box=document.createElement('div');box.className='report';const h=document.createElement('h3');h.textContent=c.title||c.input||'Competitor';box.appendChild(h);
+  const meta=document.createElement('p');meta.className='video-meta';
+  meta.textContent=c.error?`Could not analyze: ${c.error}`:`${Number(c.subscriberCount||0).toLocaleString()} subscribers • ${Number(c.totalViews||0).toLocaleString()} total views • ${c.videosReviewed||0} videos reviewed • Source: ${c.source||'Provided'}`;box.appendChild(meta);
+  if(Array.isArray(c.videos)&&c.videos.length){const ul=document.createElement('ul');c.videos.forEach(v=>{const li=document.createElement('li');li.textContent=`${v.title||'Untitled'} — ${Number(v.views||0).toLocaleString()} views`;ul.appendChild(li)});box.appendChild(ul)}
+  root.appendChild(box);
+ });
+}
+function copyText(value){
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(value).then(()=>alert('Copied to clipboard.')).catch(()=>fallbackCopy(value))}
+ else fallbackCopy(value);
+}
+function fallbackCopy(value){const t=document.createElement('textarea');t.value=value;document.body.appendChild(t);t.select();try{document.execCommand('copy');alert('Copied to clipboard.')}catch(e){alert('Copy failed. Please select and copy the text manually.')}t.remove()}
 function loadDemo(){
- render({
-  channelTitle:'Illustrative demo — replace with your channel',
-  videosReviewed:24,
-  competitorsReviewed:3,
-  findings:[
-   'Compare your last 10 uploads with your own best-performing videos.',
-   'Check whether titles communicate one clear curiosity or benefit.',
-   'Review the opening seconds of your videos for a strong hook.',
-   'Build a publishing schedule you can maintain.'
-  ],
-  experiments:[
-   'Publish two videos on one clearly defined audience problem.',
-   'Test two distinct thumbnail concepts.',
-   'Create a related-video series.',
-   'Rewrite metadata around actual search intent.'
-  ]
- },true);
+ render({success:true,channelTitle:'Illustrative demo report',subscriberCount:12500,viewCount:850000,totalPublicVideos:84,videosReviewed:2,competitorsReviewed:1,channelSeoScore:78,channelAudit:{score:78,issues:['Channel description could explain the target audience more clearly.'],aiRecommendations:['Place the channel topic and viewer benefit in the first two lines of the description.']},findings:['Compare recent uploads with your own strongest videos to identify topic and packaging patterns.','Use a clear, truthful title that communicates the subject and viewer benefit.'],experiments:['Test two thumbnail concepts with distinct focal points.','Publish a related-video series and measure whether viewers continue to another video.'],competitorStrategy:['The sample competitor publishes repeatable topic formats; investigate which subjects attract the most public views.'],contentGaps:['Explore unanswered questions in your niche that are not covered by the sample competitor list.'],seoStrategy:['Put the main topic naturally near the start of the title and opening description.'],actionPlan7Days:['Day 1: Review the five most recent uploads.','Day 2: Rewrite one title and description.','Day 3: Draft two thumbnail concepts.'],actionPlan30Days:['Week 1: Complete metadata cleanup.','Week 2: Publish a focused topic series.','Week 3–4: Compare results in YouTube Studio and refine.'],limitations:['This is illustrative demo data, not a live channel audit.'],videos:[{title:'Example: How to grow a YouTube channel',views:12400,seoScore:72,priority:'High',issues:['The title could state the audience benefit more clearly.'],suggestedTitles:['How to Grow a YouTube Channel: 5 Practical Steps','New YouTubers: 5 Ways to Improve Your Videos'],suggestedDescription:'Learn practical ways to improve your YouTube channel, plan useful videos and make your content easier for viewers to understand.',suggestedTags:['YouTube growth','YouTube SEO','content strategy'],thumbnailAdvice:'Use one clear focal point and a short readable phrase.'}],competitors:[{title:'Example competitor channel',subscriberCount:22000,totalViews:1200000,videosReviewed:8,source:'Demo',videos:[{title:'Example competitor video topic',views:55000}]}]});
+ document.getElementById('reportStatus').textContent='DEMO REPORT';document.getElementById('status').textContent='Showing illustrative demo data, not live analysis.';
 }
-
 async function connectYoutube(){
- try{
-  const r=await fetch('/auth/google');
-  const d=await r.json();
-  if(d.url) location.href=d.url;
-  else document.getElementById('oauthStatus').textContent=
-   d.message||'Google OAuth is not configured yet.';
- }catch(e){
-  document.getElementById('oauthStatus').textContent=
-   'Google OAuth is not configured yet.';
- }
-}
-
-function escapeHtml(s){
- return String(s).replace(/[&<>"']/g,c=>({
-  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
- }[c]));
+ try{const r=await fetch('/auth/google');const d=await r.json();if(d.url)location.href=d.url;else document.getElementById('oauthStatus').textContent=d.message||'Google OAuth is not configured on the backend yet.'}
+ catch(e){document.getElementById('oauthStatus').textContent='Google OAuth is not available yet. Your public-data audit can still run.'}
 }
 </script>
-</body></html>
+</body>
+</html>
