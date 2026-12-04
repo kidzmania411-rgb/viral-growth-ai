@@ -156,7 +156,7 @@ export default {
             "A metadata SEO score is a diagnostic checklist, not YouTube's ranking score or a guarantee of search placement.",
             "Competitor tags and private analytics are not available through public channel data."
           ],
-          aiModel: "gemini-3.8-flash"
+          aiModel: "gemini-3.5-flash-lite"
         });
       } catch (e) {
         return json({ error: e.message || "Could not analyze this channel." }, 500);
@@ -331,7 +331,7 @@ DATA:
 ${JSON.stringify(input)}`;
 
   const endpoint =
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
 
   let lastError = "";
 
