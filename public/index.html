@@ -151,9 +151,27 @@ function loadDemo(){
  document.getElementById('reportStatus').textContent='DEMO REPORT';document.getElementById('status').textContent='Showing illustrative demo data, not live analysis.';
 }
 async function connectYoutube(){
- try{const r=await fetch('/auth/google');const d=await r.json();if(d.url)location.href=d.url;else document.getElementById('oauthStatus').textContent=d.message||'Google OAuth is not configured on the backend yet.'}
- catch(e){document.getElementById('oauthStatus').textContent='Google OAuth is not available yet. Your public-data audit can still run.'}
+ location.href='/auth/google';
 }
+async function loadConnectedChannel(){
+ const status=document.getElementById('oauthStatus');
+ const channelInput=document.getElementById('channel');
+ try{
+  const response=await fetch('/api/me',{credentials:'same-origin',cache:'no-store'});
+  const me=await response.json();
+  if(!response.ok)throw new Error(me.error||'Could not check your Google connection.');
+  if(me.connected&&me.channelId){
+   channelInput.value='https://www.youtube.com/channel/'+me.channelId;
+   status.textContent='Connected: '+(me.channelTitle||'Your YouTube channel')+'. Tap “Analyze my channel” to load videos, subscribers, views, SEO and competitor insights.';
+   document.getElementById('analyze').textContent='Analyze connected channel';
+  }else{
+   status.textContent='YouTube is not connected yet. Tap “Connect YouTube account” to connect.';
+  }
+ }catch(error){
+  status.textContent='Could not check the YouTube connection. Please refresh or connect again.';
+ }
+}
+document.addEventListener('DOMContentLoaded',loadConnectedChannel);
 </script>
 </body>
 </html>
