@@ -2,6 +2,40 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    
+    // GOOGLE OAUTH: START SIGN-IN
+    if (url.pathname === "/auth/google" && request.method === "GET") {
+      try {
+        if (!env.GOOGLE_CLIENT_ID || !env.OAUTH_KV) {
+          return json({ error: "Google OAuth configuration is missing." }, 503);
+        }
+
+        const state = randomToken();
+        await env.OAUTH_KV.put("oauth_state:" + state, "valid", {
+          expirationTtl: 600
+        });
+
+        const params = new URLSearchParams({
+          client_id: env.GOOGLE_CLIENT_ID,
+          redirect_uri: url.origin + "/auth/google/callback",
+          response_type: "code",
+          scope: "openid email profile https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly",
+          access_type: "offline",
+          prompt: "consent",
+          include_granted_scopes: "true",
+          state: state
+        });
+
+        return Response.redirect(
+          "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString(),
+          302
+        );
+      } catch (error) {
+        return json({ error: error.message }, 500);
+      }
+    }
+
+
     if (url.pathname === "/api/health" && request.method === "GET") {
       return json({
         ok: true,
