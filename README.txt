@@ -24,7 +24,7 @@ DEPLOY
    GEMINI_API_KEY
    YOUTUBE_API_KEY
 7. Optional non-secret variable:
-   GEMINI_MODEL = gemini-2.0-flash
+   GEMINI_MODEL = gemini-3.8-flash
 8. In Google Cloud Console, make sure YouTube Data API v3 is enabled and your OAuth consent/scope configuration permits the scopes requested below.
 9. Open https://viral-growth-ai.kidz411.workers.dev/auth/google and reconnect the same Google account. Approve the new permissions.
 
