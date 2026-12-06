@@ -1,509 +1,234 @@
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-
-    // GOOGLE OAUTH: START SIGN-IN
-    if (url.pathname === "/auth/google" && request.method === "GET") {
-      try {
-        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.OAUTH_KV) {
-          return json({ error: "Google OAuth configuration is missing." }, 503);
-        }
+    try {
+      if (url.pathname === "/auth/google" && request.method === "GET") {
+        requireEnv(env, ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "OAUTH_KV", "TOKEN_ENCRYPTION_KEY", "OWNER_EMAIL"]);
         const state = randomToken();
-        await env.OAUTH_KV.put("oauth_state:" + state, "valid", { expirationTtl: 600 });
+        await env.OAUTH_KV.put("oauth_state:" + state, "1", { expirationTtl: 600 });
+        const scopes = [
+          "openid", "email", "profile",
+          "https://www.googleapis.com/auth/youtube",
+          "https://www.googleapis.com/auth/youtube.upload",
+          "https://www.googleapis.com/auth/youtube.readonly",
+          "https://www.googleapis.com/auth/yt-analytics.readonly"
+        ].join(" ");
         const params = new URLSearchParams({
           client_id: env.GOOGLE_CLIENT_ID,
           redirect_uri: url.origin + "/auth/google/callback",
-          response_type: "code",
-          scope: "openid email profile https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly",
-          access_type: "offline",
-          prompt: "consent",
-          include_granted_scopes: "true",
-          state
+          response_type: "code", scope: scopes, access_type: "offline",
+          prompt: "consent", include_granted_scopes: "true", state
         });
-        return Response.redirect("https://accounts.google.com/o/oauth2/v2/auth?" + params.toString(), 302);
-      } catch (error) {
-        return json({ error: error.message }, 500);
+        return Response.redirect("https://accounts.google.com/o/oauth2/v2/auth?" + params, 302);
       }
-    }
 
-    // GOOGLE OAUTH: CALLBACK
-    if (url.pathname === "/auth/google/callback" && request.method === "GET") {
-      try {
-        const code = url.searchParams.get("code");
-        const state = url.searchParams.get("state");
-        const oauthError = url.searchParams.get("error");
-        if (oauthError) return json({ error: "Google sign-in was cancelled or denied: " + oauthError }, 400);
-        if (!code || !state) return json({ error: "Google callback is missing required information." }, 400);
-
-        const savedState = await env.OAUTH_KV.get("oauth_state:" + state);
-        if (!savedState) return json({ error: "Sign-in expired or invalid. Please try again." }, 400);
+      if (url.pathname === "/auth/google/callback" && request.method === "GET") {
+        const code = url.searchParams.get("code"), state = url.searchParams.get("state");
+        if (url.searchParams.get("error")) return json({error:"Google authorization was cancelled."},400);
+        if (!code || !state || !(await env.OAUTH_KV.get("oauth_state:" + state))) return json({error:"Sign-in expired. Please connect again."},400);
         await env.OAUTH_KV.delete("oauth_state:" + state);
-
-        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            code,
-            client_id: env.GOOGLE_CLIENT_ID,
-            client_secret: env.GOOGLE_CLIENT_SECRET,
-            redirect_uri: url.origin + "/auth/google/callback",
-            grant_type: "authorization_code"
-          })
+        const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+          method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"},
+          body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:url.origin+"/auth/google/callback",grant_type:"authorization_code"})
         });
-        const tokens = await tokenResponse.json();
-        if (!tokenResponse.ok || !tokens.access_token) {
-          return json({ error: "Google token exchange failed.", details: tokens.error_description || tokens.error || "Unknown error" }, 400);
-        }
-
-        const userResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
-          headers: { Authorization: "Bearer " + tokens.access_token }
-        });
-        const user = await userResponse.json();
-        if (!userResponse.ok || !user.email || user.email_verified !== true) {
-          return json({ error: "Could not verify your Google account." }, 401);
-        }
-        if (user.email.toLowerCase() !== String(env.OWNER_EMAIL || "").toLowerCase()) {
-          return json({ error: "This Google account is not the authorized owner account." }, 403);
-        }
-
-        const channelResponse = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true", {
-          headers: { Authorization: "Bearer " + tokens.access_token }
-        });
-        const channelData = await channelResponse.json();
-        if (!channelResponse.ok || !channelData.items?.length) {
-          return json({ error: "No YouTube channel was found for this Google account.", details: channelData.error?.message || "" }, 404);
-        }
-        const channel = channelData.items[0];
-
+        const tokens = await tokenRes.json();
+        if (!tokenRes.ok || !tokens.access_token) return json({error:"Google token exchange failed.",details:tokens.error_description||tokens.error},400);
+        const userRes = await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:"Bearer "+tokens.access_token}});
+        const user = await userRes.json();
+        if (!userRes.ok || !user.email || user.email_verified !== true) return json({error:"Could not verify Google account."},401);
+        if (user.email.toLowerCase() !== String(env.OWNER_EMAIL||"").toLowerCase()) return json({error:"This Google account is not the authorized owner account."},403);
+        const ch = await yt("channels?part=snippet,statistics&mine=true",tokens.access_token);
+        if (!ch.items?.length) return json({error:"No YouTube channel was found for this Google account."},404);
         let refreshToken = tokens.refresh_token;
         if (!refreshToken) {
-          const oldOwnerData = await env.OAUTH_KV.get("owner:google");
-          if (oldOwnerData) {
-            const oldOwner = await decryptJson(env, oldOwnerData);
-            refreshToken = oldOwner.refreshToken;
-          }
+          const old = await getOwnerRecord(env);
+          refreshToken = old?.refreshToken;
         }
-        if (!refreshToken) {
-          return json({ error: "Google did not provide a refresh token. Remove this app's access from your Google Account and connect again." }, 400);
-        }
-
-        const ownerRecord = {
-          email: user.email,
-          channelId: channel.id,
-          channelTitle: channel.snippet?.title || "YouTube channel",
-          refreshToken,
-          createdAt: new Date().toISOString()
-        };
-        await env.OAUTH_KV.put("owner:google", await encryptJson(env, ownerRecord));
-
-        const sessionId = randomToken();
-        await env.OAUTH_KV.put("session:" + sessionId, JSON.stringify({ email: user.email }), { expirationTtl: 2592000 });
-        return new Response(null, {
-          status: 302,
-          headers: {
-            "Location": url.origin + "/",
-            "Set-Cookie": "vga_session=" + sessionId + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000"
-          }
-        });
-      } catch (error) {
-        return json({ error: error.message || "Google sign-in failed." }, 500);
+        if (!refreshToken) return json({error:"Google did not provide a refresh token. Remove this app's access from your Google Account, then connect again."},400);
+        const owner = {email:user.email,channelId:ch.items[0].id,channelTitle:ch.items[0].snippet?.title||"YouTube channel",refreshToken,createdAt:new Date().toISOString()};
+        await env.OAUTH_KV.put("owner:google",await encryptJson(env,owner));
+        const sid=randomToken();
+        await env.OAUTH_KV.put("session:"+sid,JSON.stringify({email:user.email}),{expirationTtl:2592000});
+        return new Response(null,{status:302,headers:{Location:url.origin+"/", "Set-Cookie":"vga_session="+sid+"; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000"}});
       }
-    }
 
-    // CHECK WHETHER THE OWNER IS CONNECTED
-    if (url.pathname === "/api/me" && request.method === "GET") {
-      try {
-        const session = await getOwnerSession(request, env);
-        if (!session) return json({ connected: false });
-        const owner = await getOwnerRecord(env);
-        if (!owner) return json({ connected: false });
-        return json({
-          connected: true,
-          email: owner.email,
-          channelId: owner.channelId,
-          channelTitle: owner.channelTitle
-        });
-      } catch (error) {
-        return json({ connected: false, error: error.message }, 500);
+      if (url.pathname === "/auth/logout" && request.method === "POST") {
+        const sid=cookie(request,"vga_session");
+        if(sid) await env.OAUTH_KV.delete("session:"+sid);
+        return new Response(JSON.stringify({ok:true}),{headers:{"Content-Type":"application/json","Set-Cookie":"vga_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"}});
       }
-    }
 
-    if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({
-        ok: true,
-        youtubeKeyConfigured: Boolean(env.YOUTUBE_API_KEY),
-        geminiKeyConfigured: Boolean(env.GEMINI_API_KEY),
-        googleOAuthConfigured: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.OAUTH_KV && env.TOKEN_ENCRYPTION_KEY && env.OWNER_EMAIL)
-      });
-    }
+      if (url.pathname === "/api/health") return json({ok:true,youtubeKeyConfigured:!!env.YOUTUBE_API_KEY,geminiKeyConfigured:!!env.GEMINI_API_KEY,oauthConfigured:!!(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET&&env.OAUTH_KV&&env.TOKEN_ENCRYPTION_KEY&&env.OWNER_EMAIL)});
 
-    if (url.pathname === "/api/analyze" && request.method === "POST") {
-      try {
-        if (!env.YOUTUBE_API_KEY) return json({ error: "YOUTUBE_API_KEY is missing from this Worker." }, 503);
-        if (!env.GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY is missing from this Worker." }, 503);
-
-        const body = await request.json();
-        const channelInput = String(body.channel || "").trim();
-        const competitorInputs = Array.isArray(body.competitors) ? body.competitors.map(String).slice(0, 5) : [];
-        const maxVideos = Math.min(Math.max(Number(body.maxVideos) || 50, 1), 100);
-        if (!channelInput) return json({ error: "Enter a YouTube channel URL or @handle." }, 400);
-
-        const channel = await getChannel(channelInput, env.YOUTUBE_API_KEY);
-        const ownVideos = await getUploads(channel, env.YOUTUBE_API_KEY, maxVideos);
-
-        const competitors = [];
-        for (const input of competitorInputs) {
-          try {
-            const c = await getChannel(input, env.YOUTUBE_API_KEY);
-            if (c.id === channel.id || competitors.some(x => x.channelId === c.id)) continue;
-            const videos = await getUploads(c, env.YOUTUBE_API_KEY, 12);
-            competitors.push(makeCompetitorReport(c, videos, input));
-          } catch (e) {
-            competitors.push({ input, error: e.message });
-          }
-        }
-
-        if (competitors.filter(x => !x.error).length < 3) {
-          const terms = buildDiscoveryTerms(channel);
-          for (const term of terms.slice(0, 2)) {
-            if (competitors.filter(x => !x.error).length >= 3) break;
-            try {
-              const found = await discoverChannels(term, env.YOUTUBE_API_KEY, channel.id);
-              for (const c of found) {
-                if (competitors.filter(x => !x.error).length >= 3) break;
-                if (competitors.some(x => x.channelId === c.id)) continue;
-                try {
-                  const videos = await getUploads(c, env.YOUTUBE_API_KEY, 8);
-                  competitors.push(makeCompetitorReport(c, videos, "Auto-discovered"));
-                } catch (_) {}
-              }
-            } catch (_) {}
-          }
-        }
-
-        const localChannelAudit = scoreChannelMetadata(channel);
-        const localVideoAudits = ownVideos.map(scoreVideoMetadata);
-        const successfulCompetitors = competitors.filter(x => !x.error);
-
-        const ai = await getGeminiAnalysis(env.GEMINI_API_KEY, {
-          channel: {
-            title: channel.snippet?.title || "",
-            description: channel.snippet?.description || "",
-            customUrl: channel.snippet?.customUrl || "",
-            country: channel.snippet?.country || "",
-            keywords: channel.brandingSettings?.channel?.keywords || "",
-            subscriberCount: Number(channel.statistics?.subscriberCount || 0),
-            totalViews: Number(channel.statistics?.viewCount || 0),
-            videoCount: Number(channel.statistics?.videoCount || 0)
-          },
-          channelMetadataAudit: localChannelAudit,
-          videos: ownVideos.map((v, i) => ({
-            id: v.id,
-            title: v.snippet?.title || "",
-            description: v.snippet?.description || "",
-            tags: v.snippet?.tags || [],
-            categoryId: v.snippet?.categoryId || "",
-            publishedAt: v.snippet?.publishedAt || "",
-            duration: v.contentDetails?.duration || "",
-            views: Number(v.statistics?.viewCount || 0),
-            likes: Number(v.statistics?.likeCount || 0),
-            comments: Number(v.statistics?.commentCount || 0),
-            thumbnailUrl: bestThumbnail(v),
-            metadataAudit: localVideoAudits[i]
-          })),
-          competitors: successfulCompetitors.map(c => ({
-            title: c.title,
-            description: c.description,
-            subscriberCount: c.subscriberCount,
-            videos: c.videos
-          }))
-        });
-
-        const auditedVideos = ownVideos.map((v, i) => {
-          const aiVideo = (ai.videoAudits || []).find(x => x.videoId === v.id) || {};
-          return {
-            videoId: v.id,
-            title: v.snippet?.title || "",
-            description: v.snippet?.description || "",
-            tags: v.snippet?.tags || [],
-            thumbnailUrl: bestThumbnail(v),
-            publishedAt: v.snippet?.publishedAt || "",
-            views: Number(v.statistics?.viewCount || 0),
-            seoScore: aiVideo.seoScore ?? localVideoAudits[i].score,
-            issues: aiVideo.issues || localVideoAudits[i].issues,
-            suggestedTitles: aiVideo.suggestedTitles || [],
-            suggestedDescription: aiVideo.suggestedDescription || "",
-            suggestedTags: aiVideo.suggestedTags || [],
-            thumbnailAdvice: aiVideo.thumbnailAdvice || "Use one clear subject, strong contrast and a visual idea that accurately represents the video.",
-            priority: aiVideo.priority || "Review"
-          };
-        });
-
-        return json({
-          success: true,
-          analysisType: "public-data SEO audit with Gemini recommendations",
-          channelTitle: channel.snippet?.title || "",
-          channelId: channel.id,
-          channelUrl: `https://www.youtube.com/channel/${channel.id}`,
-          subscriberCount: Number(channel.statistics?.subscriberCount || 0),
-          viewCount: Number(channel.statistics?.viewCount || 0),
-          totalPublicVideos: Number(channel.statistics?.videoCount || 0),
-          videosReviewed: ownVideos.length,
-          videoLimit: maxVideos,
-          moreVideosAvailable: ownVideos.length < Number(channel.statistics?.videoCount || 0),
-          channelSeoScore: ai.channelSeoScore ?? localChannelAudit.score,
-          channelAudit: { ...localChannelAudit, aiRecommendations: ai.channelRecommendations || [] },
-          videos: auditedVideos,
-          competitors,
-          competitorsReviewed: successfulCompetitors.length,
-          competitorStrategy: ai.competitorStrategy || [],
-          contentGaps: ai.contentGaps || [],
-          findings: ai.findings || [],
-          experiments: ai.experiments || [],
-          seoStrategy: ai.seoStrategy || [],
-          actionPlan7Days: ai.actionPlan7Days || [],
-          actionPlan30Days: ai.actionPlan30Days || [],
-          limitations: [
-            "This audit checks public channel and video metadata. It cannot see private impressions, click-through rate, audience retention, traffic sources or revenue.",
-            "A metadata SEO score is a diagnostic checklist, not YouTube's ranking score or a guarantee of search placement.",
-            "Competitor tags and private analytics are not available through public channel data."
-          ],
-          aiModel: "gemini-3.5-flash-lite"
-        });
-      } catch (e) {
-        return json({ error: e.message || "Could not analyze this channel." }, 500);
+      if (url.pathname === "/api/me") {
+        const session=await getSession(request,env), owner=await getOwnerRecord(env);
+        if(!session||!owner) return json({connected:false});
+        return json({connected:true,email:owner.email,channelId:owner.channelId,channelTitle:owner.channelTitle});
       }
-    }
 
-    return env.ASSETS.fetch(request);
+      if (url.pathname === "/api/channel" && request.method === "GET") {
+        const {token,owner}=await authorized(request,env);
+        const d=await yt("channels?part=snippet,statistics,contentDetails,brandingSettings&id="+encodeURIComponent(owner.channelId),token);
+        if(!d.items?.length) throw new Error("Connected channel could not be loaded.");
+        const c=d.items[0];
+        return json({channel:c,uploadsPlaylistId:c.contentDetails?.relatedPlaylists?.uploads||null});
+      }
+
+      if (url.pathname === "/api/videos" && request.method === "GET") {
+        const {token,owner}=await authorized(request,env);
+        const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100);
+        const c=await yt("channels?part=contentDetails&id="+encodeURIComponent(owner.channelId),token);
+        const pid=c.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+        if(!pid) return json({videos:[]});
+        const ids=[]; let pageToken="";
+        while(ids.length<limit){
+          let p="playlistItems?part=contentDetails&playlistId="+encodeURIComponent(pid)+"&maxResults="+Math.min(50,limit-ids.length);
+          if(pageToken)p+="&pageToken="+encodeURIComponent(pageToken);
+          const pg=await yt(p,token); for(const it of pg.items||[]) if(it.contentDetails?.videoId)ids.push(it.contentDetails.videoId);
+          if(!pg.nextPageToken)break; pageToken=pg.nextPageToken;
+        }
+        const videos=[];
+        for(let i=0;i<ids.length;i+=50){const d=await yt("videos?part=snippet,statistics,status,contentDetails&id="+ids.slice(i,i+50).join(","),token);videos.push(...(d.items||[]));}
+        return json({videos});
+      }
+
+      if (url.pathname === "/api/video/update" && request.method === "POST") {
+        const {token}=await authorized(request,env); const b=await request.json();
+        if(!b.videoId) return json({error:"Video ID is required."},400);
+        const old=await yt("videos?part=snippet,status&id="+encodeURIComponent(b.videoId),token);
+        if(!old.items?.length) return json({error:"Video not found or not editable."},404);
+        const v=old.items[0], s=v.snippet||{}, st=v.status||{};
+        const snippet={...s};
+        for(const k of ["title","description","tags","categoryId"]) if(b[k]!==undefined) snippet[k]=b[k];
+        if(typeof snippet.tags==="string") snippet.tags=snippet.tags.split(",").map(x=>x.trim()).filter(Boolean);
+        const status={...st};
+        if(b.privacyStatus) status.privacyStatus=b.privacyStatus;
+        const body={id:b.videoId,snippet,status};
+        const updated=await yt("videos?part=snippet,status",token,{method:"PUT",body:JSON.stringify(body)});
+        return json({success:true,video:updated});
+      }
+
+      if (url.pathname === "/api/channel/update" && request.method === "POST") {
+        const {token,owner}=await authorized(request,env); const b=await request.json();
+        const d=await yt("channels?part=snippet,brandingSettings&id="+encodeURIComponent(owner.channelId),token);
+        if(!d.items?.length) throw new Error("Channel not found.");
+        const c=d.items[0], snippet={...(c.snippet||{})}, brandingSettings={...(c.brandingSettings||{}),channel:{...(c.brandingSettings?.channel||{})}};
+        for(const k of ["description","country"]) if(b[k]!==undefined) snippet[k]=b[k];
+        if(b.keywords!==undefined) brandingSettings.channel.keywords=String(b.keywords).trim();
+        const updated=await yt("channels?part=snippet,brandingSettings",token,{method:"PUT",body:JSON.stringify({id:owner.channelId,snippet,brandingSettings})});
+        return json({success:true,channel:updated});
+      }
+
+      if (url.pathname === "/api/upload" && request.method === "POST") {
+        const {token}=await authorized(request,env);
+        const form=await request.formData(), file=form.get("video");
+        if(!file || typeof file.arrayBuffer!=="function") return json({error:"Choose a video file."},400);
+        const title=String(form.get("title")||"").trim();
+        if(!title) return json({error:"Video title is required."},400);
+        const tags=String(form.get("tags")||"").split(",").map(x=>x.trim()).filter(Boolean);
+        const metadata={snippet:{title,description:String(form.get("description")||""),tags,categoryId:String(form.get("categoryId")||"22")},status:{privacyStatus:["private","unlisted","public"].includes(form.get("privacyStatus"))?form.get("privacyStatus"):"private"}};
+        const boundary="vga"+randomToken();
+        const head="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify(metadata)+"\r\n--"+boundary+"\r\nContent-Type: "+(file.type||"application/octet-stream")+"\r\n\r\n";
+        const tail="\r\n--"+boundary+"--";
+        const enc=new TextEncoder(), fb=new Uint8Array(await file.arrayBuffer());
+        const h=enc.encode(head), t=enc.encode(tail), body=new Uint8Array(h.length+fb.length+t.length);
+        body.set(h);body.set(fb,h.length);body.set(t,h.length+fb.length);
+        const up=await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=multipart&part=snippet,status",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"multipart/related; boundary="+boundary},body});
+        const result=await up.json();
+        if(!up.ok) return json({error:result.error?.message||"YouTube upload failed.",details:result},up.status);
+        return json({success:true,video:result});
+      }
+
+      if (url.pathname === "/api/video/thumbnail" && request.method === "POST") {
+        const {token}=await authorized(request,env); const form=await request.formData();
+        const videoId=String(form.get("videoId")||""), file=form.get("thumbnail");
+        if(!videoId||!file||typeof file.arrayBuffer!=="function") return json({error:"Video and thumbnail are required."},400);
+        const mime=file.type||"image/jpeg";
+        if(!["image/jpeg","image/png"].includes(mime)) return json({error:"Thumbnail must be JPG or PNG."},400);
+        const r=await fetch("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId="+encodeURIComponent(videoId),{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":mime},body:await file.arrayBuffer()});
+        const d=await r.json(); if(!r.ok)return json({error:d.error?.message||"Thumbnail upload failed."},r.status);
+        return json({success:true,result:d});
+      }
+
+      if (url.pathname === "/api/keywords" && request.method === "POST") {
+        const {token}=await authorized(request,env); const b=await request.json(), q=String(b.query||"").trim();
+        if(!q)return json({error:"Enter a keyword."},400);
+        const sug=await fetch("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q="+encodeURIComponent(q));
+        const sd=await sug.json(); const suggestions=(sd[1]||[]).slice(0,15);
+        const sr=await yt("search?part=snippet&type=video&maxResults=10&order=relevance&q="+encodeURIComponent(q),token);
+        const ids=(sr.items||[]).map(x=>x.id?.videoId).filter(Boolean);
+        let videos=[];
+        if(ids.length){const vd=await yt("videos?part=statistics&id="+ids.join(","),token);videos=vd.items||[];}
+        return json({query:q,suggestions,resultsCount:(sr.pageInfo?.totalResults||0),sampleVideos:videos.map(v=>({views:Number(v.statistics?.viewCount||0)})),note:"YouTube does not provide exact keyword search volume through this API. Competition is a directional estimate from a small sample."});
+      }
+
+      if (url.pathname === "/api/viral" && request.method === "POST") {
+        const {token}=await authorized(request,env); const b=await request.json(), q=String(b.query||"").trim();
+        if(!q)return json({error:"Enter a topic or niche."},400);
+        const d=await yt("search?part=snippet&type=video&order=viewCount&publishedAfter="+encodeURIComponent(new Date(Date.now()-90*86400000).toISOString())+"&maxResults=20&q="+encodeURIComponent(q),token);
+        const ids=(d.items||[]).map(x=>x.id?.videoId).filter(Boolean); let stats=[];
+        if(ids.length){const v=await yt("videos?part=snippet,statistics&id="+ids.join(","),token);stats=v.items||[];}
+        return json({query:q,videos:stats.map(v=>({id:v.id,title:v.snippet?.title,channelTitle:v.snippet?.channelTitle,publishedAt:v.snippet?.publishedAt,views:Number(v.statistics?.viewCount||0),likes:Number(v.statistics?.likeCount||0),thumbnail:v.snippet?.thumbnails?.medium?.url||v.snippet?.thumbnails?.default?.url, url:"https://www.youtube.com/watch?v="+v.id})).sort((a,b)=>b.views-a.views),note:"Results are public view-count leaders from the last 90 days, not a guarantee that a video is currently trending or will go viral."});
+      }
+
+      if (url.pathname === "/api/coach" && request.method === "POST") {
+        const {owner}=await authorized(request,env); const b=await request.json();
+        const prompt=String(b.question||"").trim(); if(!prompt)return json({error:"Write a question first."},400);
+        const context=String(b.context||"").slice(0,12000);
+        const answer=await gemini(env,"You are a practical YouTube growth coach. Give specific, honest, concise advice. Never promise virality or invent analytics. Distinguish evidence from hypotheses.",`Channel: ${owner.channelTitle}\nContext: ${context}\nCreator question: ${prompt}`);
+        return json({answer});
+      }
+
+      if (url.pathname === "/api/ai/create" && request.method === "POST") {
+        await authorized(request,env); const b=await request.json(), topic=String(b.topic||"").trim();
+        if(!topic)return json({error:"Enter a topic or idea."},400);
+        const answer=await gemini(env,"You are an expert YouTube kids/family-friendly creator strategist unless the topic indicates another audience. Return clear sections: concept, hook, titleIdeas (5), script, scenes (6 scene-by-scene visual prompts), description, tags, thumbnailPrompt, productionNotes. Avoid copyrighted characters and misleading claims. Do not claim to generate video files.",`Create a complete YouTube video production pack for this topic: ${topic}. Target audience: ${String(b.audience||"general audience")}. Format: ${String(b.format||"short video")}.`);
+        return json({pack:answer,toolNote:"This creates scripts and prompts, not a rendered video. Use YouTube Create or another video editor to produce the clips."});
+      }
+
+      if (url.pathname === "/api/analyze" && request.method === "POST") {
+        const b=await request.json(), channel=String(b.channel||"").trim();
+        if(!channel)return json({error:"Enter a YouTube channel URL or @handle."},400);
+        const key=env.YOUTUBE_API_KEY;if(!key)return json({error:"YOUTUBE_API_KEY is not configured."},503);
+        const c=await publicChannel(channel,key), videos=await publicUploads(c,key,Math.min(100,Number(b.maxVideos)||50));
+        const audit=basicAudit(c,videos);
+        const ai=env.GEMINI_API_KEY?await gemini(env,"You are a YouTube channel strategist. Return JSON with channelRecommendations (array), findings (array), actionPlan7Days (array), actionPlan30Days (array), contentGaps (array), competitorStrategy (array).",JSON.stringify({channel:{title:c.snippet?.title,description:c.snippet?.description,subs:c.statistics?.subscriberCount,views:c.statistics?.viewCount},audit,videos:videos.slice(0,30).map(v=>({title:v.snippet?.title,views:v.statistics?.viewCount,description:(v.snippet?.description||"").slice(0,300)}))})): {};
+        return json({success:true,channelTitle:c.snippet?.title,channelId:c.id,subscriberCount:Number(c.statistics?.subscriberCount||0),viewCount:Number(c.statistics?.viewCount||0),totalPublicVideos:Number(c.statistics?.videoCount||0),videosReviewed:videos.length,channelSeoScore:audit.score,channelAudit:audit,videos:videos.map(v=>({videoId:v.id,title:v.snippet?.title,description:v.snippet?.description,views:Number(v.statistics?.viewCount||0),thumbnailUrl:v.snippet?.thumbnails?.medium?.url||"",seoScore:basicVideoScore(v),issues:basicVideoIssues(v)})),competitors:[],competitorsReviewed:0,competitorStrategy:ai.competitorStrategy||[],contentGaps:ai.contentGaps||[],findings:ai.findings||[],experiments:[],seoStrategy:[],actionPlan7Days:ai.actionPlan7Days||[],actionPlan30Days:ai.actionPlan30Days||[],channelRecommendations:ai.channelRecommendations||[],limitations:["Public API data cannot reveal private impressions, CTR, audience retention, traffic sources or revenue.","Scores are diagnostic checklists, not YouTube ranking scores."]});
+      }
+
+      return env.ASSETS ? env.ASSETS.fetch(request) : new Response("Not found",{status:404});
+    } catch (e) {
+      return json({error:e.message||"Request failed."},500);
+    }
   }
 };
 
-// OAUTH / SECURITY HELPERS
-function randomToken() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
-}
-function bytesToBase64(bytes) {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
-function base64ToBytes(value) {
-  return Uint8Array.from(atob(value), c => c.charCodeAt(0));
-}
-async function getEncryptionKey(env) {
-  const hex = env.TOKEN_ENCRYPTION_KEY;
-  if (!hex || !/^[0-9a-fA-F]{64}$/.test(hex)) throw new Error("Invalid TOKEN_ENCRYPTION_KEY configuration. It must be 64 hexadecimal characters.");
-  const bytes = new Uint8Array(hex.match(/.{2}/g).map(x => parseInt(x, 16)));
-  return crypto.subtle.importKey("raw", bytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
-}
-async function encryptJson(env, data) {
-  const key = await getEncryptionKey(env);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const plain = new TextEncoder().encode(JSON.stringify(data));
-  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain);
-  const combined = new Uint8Array(iv.length + encrypted.byteLength);
-  combined.set(iv);
-  combined.set(new Uint8Array(encrypted), iv.length);
-  return bytesToBase64(combined);
-}
-async function decryptJson(env, value) {
-  const key = await getEncryptionKey(env);
-  const combined = base64ToBytes(value);
-  if (combined.length <= 12) throw new Error("Stored encrypted account data is invalid.");
-  const iv = combined.slice(0, 12);
-  const encrypted = combined.slice(12);
-  const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted);
-  return JSON.parse(new TextDecoder().decode(decrypted));
-}
-function getCookie(request, name) {
-  const cookie = request.headers.get("Cookie") || "";
-  const match = cookie.match(new RegExp("(?:^|;\\s*)" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "=([^;]*)"));
-  return match ? decodeURIComponent(match[1]) : "";
-}
-async function getOwnerSession(request, env) {
-  if (!env.OAUTH_KV) return null;
-  const id = getCookie(request, "vga_session");
-  if (!id) return null;
-  const stored = await env.OAUTH_KV.get("session:" + id);
-  if (!stored) return null;
-  try { return JSON.parse(stored); } catch (_) { return null; }
-}
-async function getOwnerRecord(env) {
-  if (!env.OAUTH_KV) return null;
-  const stored = await env.OAUTH_KV.get("owner:google");
-  if (!stored) return null;
-  return decryptJson(env, stored);
-}
-
-// YOUTUBE PUBLIC-DATA HELPERS
-async function getChannel(input, key) {
-  const s = String(input).trim();
-  let params;
-  const id = s.match(/youtube\.com\/channel\/(UC[\w-]+)/i);
-  const handle = s.match(/(?:youtube\.com\/@|^@)([\w.-]+)/i);
-  const custom = s.match(/youtube\.com\/(?:c|user)\/([\w.-]+)/i);
-  if (id) params = `id=${encodeURIComponent(id[1])}`;
-  else if (handle) params = `forHandle=${encodeURIComponent("@" + handle[1])}`;
-  else if (custom) params = `forUsername=${encodeURIComponent(custom[1])}`;
-  else throw new Error("Use a YouTube channel URL, /channel/ID, or @handle.");
-  const data = await yt(`channels?part=snippet,statistics,contentDetails,brandingSettings&${params}`, key);
-  if (!data.items?.length) throw new Error("Channel not found. Check its URL or @handle.");
-  return data.items[0];
-}
-async function getUploads(channel, key, limit) {
-  const playlistId = channel.contentDetails?.relatedPlaylists?.uploads;
-  if (!playlistId) return [];
-  const ids = [];
-  let pageToken = "";
-  while (ids.length < limit) {
-    const remaining = Math.min(50, limit - ids.length);
-    let path = `playlistItems?part=contentDetails&playlistId=${encodeURIComponent(playlistId)}&maxResults=${remaining}`;
-    if (pageToken) path += `&pageToken=${encodeURIComponent(pageToken)}`;
-    const page = await yt(path, key);
-    for (const item of page.items || []) {
-      const id = item.contentDetails?.videoId;
-      if (id) ids.push(id);
-    }
-    if (!page.nextPageToken || !(page.items || []).length) break;
-    pageToken = page.nextPageToken;
+function requireEnv(env,keys){const missing=keys.filter(k=>!env[k]);if(missing.length)throw new Error("Missing Worker configuration: "+missing.join(", "));}
+function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});}
+function randomToken(){const b=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");}
+function cookie(req,name){const c=req.headers.get("Cookie")||"",m=c.match(new RegExp("(?:^|;\\s*)"+name+"=([^;]*)"));return m?decodeURIComponent(m[1]):"";}
+async function getSession(req,env){if(!env.OAUTH_KV)return null;const id=cookie(req,"vga_session");if(!id)return null;const x=await env.OAUTH_KV.get("session:"+id);try{return x?JSON.parse(x):null}catch{return null}}
+async function key(env){const h=env.TOKEN_ENCRYPTION_KEY;if(!h||!/^[0-9a-f]{64}$/i.test(h))throw new Error("TOKEN_ENCRYPTION_KEY must be 64 hexadecimal characters.");return crypto.subtle.importKey("raw",Uint8Array.from(h.match(/.{2}/g),x=>parseInt(x,16)),{name:"AES-GCM"},false,["encrypt","decrypt"]);}
+function b64(b){let s="";for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode(...b.subarray(i,i+0x8000));return btoa(s);}
+function unb64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
+async function encryptJson(env,v){const iv=crypto.getRandomValues(new Uint8Array(12)),data=new TextEncoder().encode(JSON.stringify(v)),enc=await crypto.subtle.encrypt({name:"AES-GCM",iv},await key(env),data),out=new Uint8Array(12+enc.byteLength);out.set(iv);out.set(new Uint8Array(enc),12);return b64(out);}
+async function decryptJson(env,s){const a=unb64(s),iv=a.slice(0,12),data=await crypto.subtle.decrypt({name:"AES-GCM",iv},await key(env),a.slice(12));return JSON.parse(new TextDecoder().decode(data));}
+async function getOwnerRecord(env){const x=await env.OAUTH_KV.get("owner:google");return x?decryptJson(env,x):null;}
+async function authorized(req,env){
+  const session=await getSession(req,env),owner=await getOwnerRecord(env);
+  if(!session||!owner||session.email?.toLowerCase()!==String(env.OWNER_EMAIL||"").toLowerCase())throw new Error("Connect your authorized YouTube account first.");
+  let accessToken=owner.accessToken, expiry=Number(owner.expiryDate||0);
+  if(!accessToken||expiry<Date.now()+60000){
+    const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,refresh_token:owner.refreshToken,grant_type:"refresh_token"})});
+    const d=await r.json();if(!r.ok||!d.access_token)throw new Error("Could not refresh Google access. Reconnect your YouTube account.");
+    owner.accessToken=d.access_token;owner.expiryDate=Date.now()+Number(d.expires_in||3600)*1000;await env.OAUTH_KV.put("owner:google",await encryptJson(env,owner));accessToken=d.access_token;
   }
-  const videos = [];
-  for (let i = 0; i < ids.length; i += 50) {
-    const chunk = ids.slice(i, i + 50);
-    const data = await yt(`videos?part=snippet,statistics,contentDetails&id=${chunk.map(encodeURIComponent).join(",")}`, key);
-    videos.push(...(data.items || []));
-  }
-  return videos;
+  return {token:accessToken,owner};
 }
-async function discoverChannels(query, key, ownChannelId) {
-  const data = await yt(`search?part=snippet&type=channel&maxResults=5&q=${encodeURIComponent(query)}`, key);
-  const ids = (data.items || []).map(x => x.id?.channelId).filter(id => id && id !== ownChannelId);
-  if (!ids.length) return [];
-  const details = await yt(`channels?part=snippet,statistics,contentDetails&id=${ids.map(encodeURIComponent).join(",")}`, key);
-  return details.items || [];
-}
-function buildDiscoveryTerms(channel) {
-  const title = channel.snippet?.title || "";
-  const description = (channel.snippet?.description || "").slice(0, 250);
-  const keywords = channel.brandingSettings?.channel?.keywords || "";
-  const cleaned = keywords.replace(/["']/g, " ").split(/\s+/).filter(x => x.length > 2).slice(0, 4).join(" ");
-  return [cleaned || title, `${title} ${description.split(/[.!?]/)[0] || ""}`].map(x => x.trim()).filter(Boolean);
-}
-function makeCompetitorReport(c, videos, source) {
-  const ranked = [...videos].sort((a, b) => Number(b.statistics?.viewCount || 0) - Number(a.statistics?.viewCount || 0));
-  return {
-    title: c.snippet?.title || "Unknown channel",
-    channelId: c.id,
-    source,
-    description: (c.snippet?.description || "").slice(0, 500),
-    subscriberCount: Number(c.statistics?.subscriberCount || 0),
-    totalViews: Number(c.statistics?.viewCount || 0),
-    videosReviewed: videos.length,
-    videos: ranked.slice(0, 8).map(v => ({
-      title: v.snippet?.title || "",
-      description: (v.snippet?.description || "").slice(0, 300),
-      views: Number(v.statistics?.viewCount || 0),
-      publishedAt: v.snippet?.publishedAt || "",
-      thumbnailUrl: bestThumbnail(v)
-    }))
-  };
-}
-function scoreChannelMetadata(channel) {
-  const s = channel.snippet || {};
-  const branding = channel.brandingSettings?.channel || {};
-  const issues = [];
-  let score = 100;
-  if (!s.title || s.title.length < 3) { score -= 10; issues.push("Channel name is missing or too short."); }
-  if (!s.description || s.description.trim().length < 100) { score -= 25; issues.push("Channel description is missing or very short; explain the channel's audience and topics."); }
-  if (!branding.keywords) { score -= 20; issues.push("No channel keywords were found in public branding metadata."); }
-  if (!s.customUrl) { score -= 5; issues.push("No custom channel URL was returned."); }
-  if (!s.country) { score -= 5; issues.push("Channel country is not set or not publicly returned."); }
-  return { score: Math.max(0, score), issues };
-}
-function scoreVideoMetadata(video) {
-  const s = video.snippet || {};
-  const title = s.title || "";
-  const description = s.description || "";
-  const tags = s.tags || [];
-  const issues = [];
-  let score = 100;
-  if (title.length < 25) { score -= 12; issues.push("Title is short; consider making the topic and viewer benefit clearer."); }
-  if (title.length > 70) { score -= 8; issues.push("Title may be too long and could be truncated on some surfaces."); }
-  if (!description.trim()) { score -= 25; issues.push("Description is empty."); }
-  else if (description.trim().length < 150) { score -= 12; issues.push("Description is brief; add a useful summary and relevant context."); }
-  if (!tags.length) { score -= 8; issues.push("No public video tags were returned."); }
-  if (!bestThumbnail(video)) { score -= 10; issues.push("No thumbnail URL was returned."); }
-  return { score: Math.max(0, score), issues };
-}
-function bestThumbnail(video) {
-  const t = video.snippet?.thumbnails || {};
-  return t.maxres?.url || t.standard?.url || t.high?.url || t.medium?.url || t.default?.url || "";
-}
-async function getGeminiAnalysis(key, input) {
-  const prompt = `You are a careful YouTube SEO auditor and growth strategist.
-Analyze ONLY the supplied public metadata. Do not claim to know CTR, retention, impressions, traffic sources, revenue, or private competitor analytics.
-Do not promise virality or ranking.
-Return valid JSON only with this shape:
-{
- "channelSeoScore": 0,
- "channelRecommendations": [],
- "videoAudits": [
-  {"videoId":"","seoScore":0,"priority":"High|Medium|Low","issues":[],"suggestedTitles":[],"suggestedDescription":"","suggestedTags":[],"thumbnailAdvice":""}
- ],
- "competitorStrategy": [],
- "contentGaps": [],
- "findings": [],
- "experiments": [],
- "seoStrategy": [],
- "actionPlan7Days": [],
- "actionPlan30Days": []
-}
-For each supplied video, return one videoAudits entry. Keep suggestions truthful and specific.
-DATA:
-${JSON.stringify(input)}`;
-  const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
-  let lastError = "";
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json", temperature: 0.35, maxOutputTokens: 12000 }
-        })
-      });
-      const result = await response.json();
-      if (response.ok) {
-        const output = result.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("").trim();
-        if (!output) throw new Error("Gemini returned an empty response.");
-        try { return JSON.parse(output); }
-        catch (_) {
-          const cleaned = output.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-          return JSON.parse(cleaned);
-        }
-      }
-      lastError = result.error?.message || `Gemini request failed (${response.status}).`;
-      if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 3) throw new Error(lastError);
-    } catch (error) {
-      lastError = error.message || "Gemini request failed.";
-      if (attempt === 3 || !/503|429|500|502|504|overload|temporar|fetch/i.test(lastError)) throw error;
-    }
-    await new Promise(resolve => setTimeout(resolve, 2000 * Math.pow(2, attempt)));
-  }
-  throw new Error(lastError || "Gemini is temporarily unavailable. Please try again.");
-}
-async function yt(path, key) {
-  const response = await fetch(`https://www.googleapis.com/youtube/v3/${path}&key=${encodeURIComponent(key)}`);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error?.message || "YouTube API request failed.");
-  return data;
-}
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
-  });
-}
+async function yt(path,token,opts={}){const r=await fetch("https://www.googleapis.com/youtube/v3/"+path,{method:opts.method||"GET",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:opts.body});const d=await r.json();if(!r.ok)throw new Error(d.error?.message||"YouTube API request failed ("+r.status+").");return d;}
+async function publicChannel(input,key){let s=String(input).trim(),p;const id=s.match(/youtube\.com\/channel\/(UC[\w-]+)/i),h=s.match(/(?:youtube\.com\/@|^@)([\w.-]+)/i);if(id)p="id="+encodeURIComponent(id[1]);else if(h)p="forHandle="+encodeURIComponent("@"+h[1]);else throw new Error("Use a YouTube channel URL or @handle.");const d=await yt("channels?part=snippet,statistics,contentDetails,brandingSettings&"+p,key);if(!d.items?.length)throw new Error("Channel not found.");return d.items[0];}
+async function publicUploads(c,key,limit){const pid=c.contentDetails?.relatedPlaylists?.uploads;if(!pid)return[];const ids=[];let page="";while(ids.length<limit){let p="playlistItems?part=contentDetails&playlistId="+encodeURIComponent(pid)+"&maxResults="+Math.min(50,limit-ids.length);if(page)p+="&pageToken="+encodeURIComponent(page);const d=await yt(p,key);for(const x of d.items||[])ids.push(x.contentDetails.videoId);if(!d.nextPageToken)break;page=d.nextPageToken;}const out=[];for(let i=0;i<ids.length;i+=50){const d=await yt("videos?part=snippet,statistics&id="+ids.slice(i,i+50).join(","),key);out.push(...(d.items||[]));}return out;}
+function basicAudit(c,vs){const issues=[];let score=100;const desc=c.snippet?.description||"",kw=c.brandingSettings?.channel?.keywords||"";if(desc.length<100){score-=25;issues.push("Expand your channel description to explain the audience, topics and upload value.");}if(!kw){score-=15;issues.push("Add relevant channel keywords in channel settings.");}if(!c.snippet?.country){score-=5;issues.push("Set the channel country if appropriate.");}if(!vs.length){score-=20;issues.push("No public uploads were found.");}return{score:Math.max(0,score),issues};}
+function basicVideoIssues(v){const s=v.snippet||{},a=[];if((s.title||"").length<35)a.push("Consider a clearer, more descriptive title.");if((s.description||"").length<150)a.push("Add a useful description with context and related phrases.");if(!(s.tags||[]).length)a.push("Add a small set of accurate tags.");return a;}
+function basicVideoScore(v){return Math.max(0,100-basicVideoIssues(v).length*15);}
+async function gemini(env,system,prompt){if(!env.GEMINI_API_KEY)return{};const model=env.GEMINI_MODEL||"gemini-2.0-flash";const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.7,responseMimeType:"application/json"}})});const d=await r.json();if(!r.ok)throw new Error(d.error?.message||"Gemini request failed.");const raw=d.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("")||"{}";try{return JSON.parse(raw.replace(/^```json\s*/i,"").replace(/```$/,""));}catch{return{answer:raw,raw};}}
