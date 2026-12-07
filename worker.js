@@ -180,10 +180,32 @@ export default {
       }
 
       if (url.pathname === "/api/ai/create" && request.method === "POST") {
-        await authorized(request,env); const b=await request.json(), topic=String(b.topic||"").trim();
+        await authorized(request,env);
+        if(!env.GEMINI_API_KEY) return json({error:"GEMINI_API_KEY is not configured in Cloudflare."},503);
+        const b=await request.json(), topic=String(b.topic||"").trim();
         if(!topic)return json({error:"Enter a topic or idea."},400);
-        const answer=await gemini(env,"You are an expert YouTube kids/family-friendly creator strategist unless the topic indicates another audience. Return clear sections: concept, hook, titleIdeas (5), script, scenes (6 scene-by-scene visual prompts), description, tags, thumbnailPrompt, productionNotes. Avoid copyrighted characters and misleading claims. Do not claim to generate video files.",`Create a complete YouTube video production pack for this topic: ${topic}. Target audience: ${String(b.audience||"general audience")}. Format: ${String(b.format||"short video")}.`);
-        return json({pack:answer,toolNote:"This creates scripts and prompts, not a rendered video. Use YouTube Create or another video editor to produce the clips."});
+        const system="You are an expert YouTube creator strategist. For children's and family content, keep everything age-appropriate unless the topic clearly targets another audience. Return a useful production pack with concept, hook, five titleIdeas, script, six scene-by-scene visual prompts, description, tags, thumbnailPrompt, and productionNotes. Avoid copyrighted characters and misleading claims. Do not claim to generate video files. Make the response concise but complete.";
+        const prompt=`Create a complete YouTube video production pack for this topic: ${topic}. Target audience: ${String(b.audience||"general audience")}. Format: ${String(b.format||"short video")}. Return the result as a JSON object.`;
+        const started=await startGeminiBackground(env,system,prompt);
+        if(!started.id) throw new Error("Gemini did not return a background task ID. Please try again.");
+        return json({jobId:started.id,status:started.status||"in_progress",message:"Your video plan is being created."},202);
+      }
+
+      if (url.pathname === "/api/ai/create" && request.method === "GET") {
+        await authorized(request,env);
+        const id=String(url.searchParams.get("id")||"").trim();
+        if(!id || !/^[A-Za-z0-9_-]{5,200}$/.test(id)) return json({error:"A valid AI job ID is required."},400);
+        const result=await getGeminiBackground(env,id);
+        if(result.status==="failed" || result.status==="cancelled") {
+          const detail=result.error?.message||result.errors?.[0]?.message||"Gemini could not complete this video plan. Please try again.";
+          return json({error:detail,status:result.status},502);
+        }
+        if(result.status!=="completed") return json({status:result.status||"in_progress",message:"Gemini is still creating your video plan."},202);
+        const raw=extractGeminiText(result);
+        if(!raw) return json({error:"Gemini completed the task but returned no text. Please try again."},502);
+        const cleaned=raw.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/ ,"").trim();
+        let pack; try{pack=JSON.parse(cleaned)}catch{pack={answer:cleaned,raw:cleaned};}
+        return json({status:"completed",pack,toolNote:"This creates scripts and prompts, not a rendered video. Use YouTube Create or another video editor to produce the clips."});
       }
 
       if (url.pathname === "/api/analyze" && request.method === "POST") {
@@ -231,4 +253,56 @@ async function publicUploads(c,key,limit){const pid=c.contentDetails?.relatedPla
 function basicAudit(c,vs){const issues=[];let score=100;const desc=c.snippet?.description||"",kw=c.brandingSettings?.channel?.keywords||"";if(desc.length<100){score-=25;issues.push("Expand your channel description to explain the audience, topics and upload value.");}if(!kw){score-=15;issues.push("Add relevant channel keywords in channel settings.");}if(!c.snippet?.country){score-=5;issues.push("Set the channel country if appropriate.");}if(!vs.length){score-=20;issues.push("No public uploads were found.");}return{score:Math.max(0,score),issues};}
 function basicVideoIssues(v){const s=v.snippet||{},a=[];if((s.title||"").length<35)a.push("Consider a clearer, more descriptive title.");if((s.description||"").length<150)a.push("Add a useful description with context and related phrases.");if(!(s.tags||[]).length)a.push("Add a small set of accurate tags.");return a;}
 function basicVideoScore(v){return Math.max(0,100-basicVideoIssues(v).length*15);}
-async function gemini(env,system,prompt){if(!env.GEMINI_API_KEY)return{};const model=env.GEMINI_MODEL||"gemini-3.8-flash";const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+env.GEMINI_API_KEY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.7,responseMimeType:"application/json"}})});const d=await r.json();if(!r.ok)throw new Error(d.error?.message||"Gemini request failed.");const raw=d.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("")||"{}";try{return JSON.parse(raw.replace(/^```json\s*/i,"").replace(/```$/,""));}catch{return{answer:raw,raw};}}
+async function startGeminiBackground(env,system,prompt){
+  const model=env.GEMINI_MODEL||"gemini-3.8-flash";
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions",{
+    method:"POST",
+    headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY,"Api-Revision":"2026-05-20"},
+    body:JSON.stringify({model,system_instruction:system,input:prompt,background:true,generation_config:{temperature:0.7}})
+  });
+  const raw=await r.text(); let d={}; try{d=JSON.parse(raw)}catch{throw new Error("Gemini returned an unreadable response (HTTP "+r.status+"). Please try again.");}
+  if(!r.ok) throw new Error(d.error?.message||d.message||"Gemini could not start the video plan (HTTP "+r.status+").");
+  return d;
+}
+async function getGeminiBackground(env,id){
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions/"+encodeURIComponent(id),{
+    headers:{"x-goog-api-key":env.GEMINI_API_KEY,"Api-Revision":"2026-05-20"}
+  });
+  const raw=await r.text(); let d={}; try{d=JSON.parse(raw)}catch{throw new Error("Gemini status check returned an unreadable response (HTTP "+r.status+").");}
+  if(!r.ok) throw new Error(d.error?.message||d.message||"Could not check Gemini task status (HTTP "+r.status+").");
+  return d;
+}
+function extractGeminiText(d){
+  if(typeof d.output_text==="string"&&d.output_text.trim())return d.output_text;
+  const steps=Array.isArray(d.steps)?d.steps:[];
+  return steps.filter(x=>x.type==="model_output").flatMap(x=>x.content||[]).filter(x=>x.type==="text"||typeof x.text==="string").map(x=>x.text||"").join("\n");
+}
+async function gemini(env,system,prompt){
+  if(!env.GEMINI_API_KEY)return{};
+  const model=env.GEMINI_MODEL||"gemini-3.8-flash";
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions",{
+    method:"POST",
+    headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
+    body:JSON.stringify({
+      model,
+      system_instruction:system,
+      input:prompt,
+      generation_config:{temperature:0.7}
+    })
+  });
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error?.message||d.message||"Gemini Interactions API request failed.");
+  let raw=d.output_text||"";
+  if(!raw && Array.isArray(d.steps)){
+    raw=d.steps.filter(step=>step.type==="model_output")
+      .flatMap(step=>step.content||[])
+      .filter(part=>part.type==="text"||typeof part.text==="string")
+      .map(part=>part.text||"").join("\n");
+  }
+  if(!raw && Array.isArray(d.output)){
+    raw=d.output.map(part=>part.text||"").filter(Boolean).join("\n");
+  }
+  if(!raw)throw new Error("Gemini returned no text. Please try again.");
+  const cleaned=raw.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();
+  try{return JSON.parse(cleaned);}catch{return{answer:cleaned,raw:cleaned};}
+}
