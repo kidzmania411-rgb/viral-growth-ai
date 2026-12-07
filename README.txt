@@ -23,8 +23,7 @@ DEPLOY
    OWNER_EMAIL
    GEMINI_API_KEY
    YOUTUBE_API_KEY
-7. Optional non-secret variable:
-   GEMINI_MODEL = gemini-3.8-flash
+7. In Cloudflare Worker Settings > Variables, set the non-secret variable GEMINI_MODEL to gemini-3.8-flash. If GEMINI_MODEL already exists with gemini-2.0-flash, replace its value. If it does not exist, the new worker defaults to gemini-3.8-flash.
 8. In Google Cloud Console, make sure YouTube Data API v3 is enabled and your OAuth consent/scope configuration permits the scopes requested below.
 9. Open https://viral-growth-ai.kidz411.workers.dev/auth/google and reconnect the same Google account. Approve the new permissions.
 
@@ -78,8 +77,12 @@ TROUBLESHOOTING
 - "Connect your authorized YouTube account first": reconnect at /auth/google.
 - "insufficientPermissions" / 403: remove the app's access in Google Account permissions, reconnect, and approve the requested scopes. Also check YouTube Data API v3 is enabled.
 - "quotaExceeded": wait for quota reset or review Google Cloud API quota.
-- Gemini errors: check GEMINI_API_KEY and the GEMINI_MODEL variable.
+- Gemini errors: check GEMINI_API_KEY and set GEMINI_MODEL to gemini-3.8-flash. This build uses Google's Interactions API at /v1beta/interactions.
 - Upload errors for large files: use YouTube Studio directly.
 - If the website assets do not load, preserve your current Cloudflare assets binding/configuration and ensure public/index.html is deployed as the root asset.
 
 This package does not deploy itself or modify your GitHub/Cloudflare account. You control the replacement and deployment.
+
+
+AI VIDEO MAKER TIMEOUT FIX
+The AI Video Maker now starts Gemini 3.8 Flash using the Interactions API background mode. The website checks the job status and displays the result when it is complete, instead of keeping one Cloudflare request open until generation finishes. Keep the existing GEMINI_API_KEY and set GEMINI_MODEL to gemini-3.8-flash (or leave it unset; the worker defaults to that model).
