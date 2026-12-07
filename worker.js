@@ -58,7 +58,7 @@ export default {
         return new Response(JSON.stringify({ok:true}),{headers:{"Content-Type":"application/json","Set-Cookie":"vga_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"}});
       }
 
-      if (url.pathname === "/api/health") return json({ok:true,youtubeKeyConfigured:!!env.YOUTUBE_API_KEY,geminiKeyConfigured:!!env.GEMINI_API_KEY,oauthConfigured:!!(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET&&env.OAUTH_KV&&env.TOKEN_ENCRYPTION_KEY&&env.OWNER_EMAIL)});
+      if (url.pathname === "/api/health") return json({ok:true,youtubeKeyConfigured:!!env.YOUTUBE_API_KEY,cloudflareAiConfigured:!!env.AI,aiModel:"@cf/zai-org/glm-4.7-flash",oauthConfigured:!!(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET&&env.OAUTH_KV&&env.TOKEN_ENCRYPTION_KEY&&env.OWNER_EMAIL)});
 
       if (url.pathname === "/api/me") {
         const session=await getSession(request,env), owner=await getOwnerRecord(env);
@@ -175,18 +175,18 @@ export default {
         const {owner}=await authorized(request,env); const b=await request.json();
         const prompt=String(b.question||"").trim(); if(!prompt)return json({error:"Write a question first."},400);
         const context=String(b.context||"").slice(0,12000);
-        const answer=await gemini(env,"You are a practical YouTube growth coach. Give specific, honest, concise advice. Never promise virality or invent analytics. Distinguish evidence from hypotheses.",`Channel: ${owner.channelTitle}\nContext: ${context}\nCreator question: ${prompt}`);
+        const answer=await cloudflareAI(env,"You are a practical YouTube growth coach. Give specific, honest, concise advice. Never promise virality or invent analytics. Distinguish evidence from hypotheses.",`Channel: ${owner.channelTitle}\nContext: ${context}\nCreator question: ${prompt}`);
         return json({answer});
       }
 
       if (url.pathname === "/api/ai/create" && request.method === "POST") {
         await authorized(request,env);
-        if(!env.GEMINI_API_KEY) return json({error:"GEMINI_API_KEY is not configured in Cloudflare."},503);
+        if(!env.AI) return json({error:"Cloudflare Workers AI binding is not configured. Add an AI binding named AI to this Worker."},503);
         const b=await request.json(), topic=String(b.topic||"").trim();
         if(!topic)return json({error:"Enter a topic or idea."},400);
         const system="You are an expert YouTube creator strategist. For children's and family content, keep everything age-appropriate unless the topic clearly targets another audience. Return a useful production pack with concept, hook, five titleIdeas, script, six scene-by-scene visual prompts, description, tags, thumbnailPrompt, and productionNotes. Avoid copyrighted characters and misleading claims. Do not claim to generate video files. Return valid JSON only.";
         const prompt=`Create a complete YouTube video production pack for this topic: ${topic}. Target audience: ${String(b.audience||"general audience")}. Format: ${String(b.format||"short video")}. Return the result as a JSON object.`;
-        const pack=await gemini(env,system,prompt);
+        const pack=await cloudflareAI(env,system,prompt);
         return json({status:"completed",pack,toolNote:"Your video plan is ready. This creates scripts and prompts, not a rendered video. Use YouTube Create or another video editor to produce the clips."});
       }
 
@@ -196,7 +196,7 @@ export default {
         const key=env.YOUTUBE_API_KEY;if(!key)return json({error:"YOUTUBE_API_KEY is not configured."},503);
         const c=await publicChannel(channel,key), videos=await publicUploads(c,key,Math.min(100,Number(b.maxVideos)||50));
         const audit=basicAudit(c,videos);
-        const ai=env.GEMINI_API_KEY?await gemini(env,"You are a YouTube channel strategist. Return JSON with channelRecommendations (array), findings (array), actionPlan7Days (array), actionPlan30Days (array), contentGaps (array), competitorStrategy (array).",JSON.stringify({channel:{title:c.snippet?.title,description:c.snippet?.description,subs:c.statistics?.subscriberCount,views:c.statistics?.viewCount},audit,videos:videos.slice(0,30).map(v=>({title:v.snippet?.title,views:v.statistics?.viewCount,description:(v.snippet?.description||"").slice(0,300)}))})): {};
+        const ai=env.AI?await cloudflareAI(env,"You are a YouTube channel strategist. Return JSON with channelRecommendations (array), findings (array), actionPlan7Days (array), actionPlan30Days (array), contentGaps (array), competitorStrategy (array).",JSON.stringify({channel:{title:c.snippet?.title,description:c.snippet?.description,subs:c.statistics?.subscriberCount,views:c.statistics?.viewCount},audit,videos:videos.slice(0,30).map(v=>({title:v.snippet?.title,views:v.statistics?.viewCount,description:(v.snippet?.description||"").slice(0,300)}))})): {};
         return json({success:true,channelTitle:c.snippet?.title,channelId:c.id,subscriberCount:Number(c.statistics?.subscriberCount||0),viewCount:Number(c.statistics?.viewCount||0),totalPublicVideos:Number(c.statistics?.videoCount||0),videosReviewed:videos.length,channelSeoScore:audit.score,channelAudit:audit,videos:videos.map(v=>({videoId:v.id,title:v.snippet?.title,description:v.snippet?.description,views:Number(v.statistics?.viewCount||0),thumbnailUrl:v.snippet?.thumbnails?.medium?.url||"",seoScore:basicVideoScore(v),issues:basicVideoIssues(v)})),competitors:[],competitorsReviewed:0,competitorStrategy:ai.competitorStrategy||[],contentGaps:ai.contentGaps||[],findings:ai.findings||[],experiments:[],seoStrategy:[],actionPlan7Days:ai.actionPlan7Days||[],actionPlan30Days:ai.actionPlan30Days||[],channelRecommendations:ai.channelRecommendations||[],limitations:["Public API data cannot reveal private impressions, CTR, audience retention, traffic sources or revenue.","Scores are diagnostic checklists, not YouTube ranking scores."]});
       }
 
@@ -235,44 +235,33 @@ async function publicUploads(c,key,limit){const pid=c.contentDetails?.relatedPla
 function basicAudit(c,vs){const issues=[];let score=100;const desc=c.snippet?.description||"",kw=c.brandingSettings?.channel?.keywords||"";if(desc.length<100){score-=25;issues.push("Expand your channel description to explain the audience, topics and upload value.");}if(!kw){score-=15;issues.push("Add relevant channel keywords in channel settings.");}if(!c.snippet?.country){score-=5;issues.push("Set the channel country if appropriate.");}if(!vs.length){score-=20;issues.push("No public uploads were found.");}return{score:Math.max(0,score),issues};}
 function basicVideoIssues(v){const s=v.snippet||{},a=[];if((s.title||"").length<35)a.push("Consider a clearer, more descriptive title.");if((s.description||"").length<150)a.push("Add a useful description with context and related phrases.");if(!(s.tags||[]).length)a.push("Add a small set of accurate tags.");return a;}
 function basicVideoScore(v){return Math.max(0,100-basicVideoIssues(v).length*15);}
-function extractGeminiText(d){
-  if(typeof d.output_text==="string"&&d.output_text.trim())return d.output_text;
-  const steps=Array.isArray(d.steps)?d.steps:[];
-  return steps.filter(x=>x.type==="model_output").flatMap(x=>x.content||[]).filter(x=>x.type==="text"||typeof x.text==="string").map(x=>x.text||"").join("\n");
-}
-async function gemini(env,system,prompt){
-  if(!env.GEMINI_API_KEY)return{};
-  const model=env.GEMINI_MODEL||"gemini-3.8-flash";
-  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions",{
-    method:"POST",
-    headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY,"Api-Revision":"2026-05-20"},
-    body:JSON.stringify({
-      model,
-      system_instruction:system,
-      input:prompt,
-      generation_config:{temperature:0.7}
-    })
-  });
-  const rawResponse=await r.text();
-  let d={};
-  try{d=rawResponse?JSON.parse(rawResponse):{};}catch{
-    throw new Error("Gemini returned an unreadable response (HTTP "+r.status+"). Please try again.");
+async function cloudflareAI(env,system,prompt){
+  if(!env.AI) throw new Error("Cloudflare Workers AI is not connected. Add an AI binding named AI in your Worker settings.");
+  const model="@cf/zai-org/glm-4.7-flash";
+  let result;
+  try{
+    result=await env.AI.run(model,{
+      messages:[
+        {role:"system",content:system},
+        {role:"user",content:prompt}
+      ],
+      max_completion_tokens:3000,
+      temperature:0.7
+    });
+  }catch(e){
+    const message=String(e?.message||e);
+    if(/limit|quota|neuron|billing|capacity|429|3040/i.test(message)){
+      throw new Error("Cloudflare AI free daily allowance may be exhausted or the model is temporarily busy. Try again after the daily reset. Details: "+message);
+    }
+    throw new Error("Cloudflare Workers AI request failed: "+message);
   }
-  if(!r.ok){
-    const detail=d.error?.message||d.message||d.error||"Gemini Interactions API request failed.";
-    throw new Error("Gemini API error (HTTP "+r.status+"): "+detail);
-  }
-  let raw=d.output_text||"";
-  if(!raw && Array.isArray(d.steps)){
-    raw=d.steps.filter(step=>step.type==="model_output")
-      .flatMap(step=>step.content||[])
-      .filter(part=>part.type==="text"||typeof part.text==="string")
-      .map(part=>part.text||"").join("\n");
-  }
-  if(!raw && Array.isArray(d.output)){
-    raw=d.output.map(part=>part.text||"").filter(Boolean).join("\n");
-  }
-  if(!raw)throw new Error("Gemini returned no text. Please try again.");
-  const cleaned=raw.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"").trim();
+  let raw="";
+  if(typeof result==="string") raw=result;
+  else if(typeof result?.response==="string") raw=result.response;
+  else if(typeof result?.output_text==="string") raw=result.output_text;
+  else if(Array.isArray(result?.choices)) raw=result.choices.map(x=>x.message?.content||x.text||"").join("\n");
+  else if(Array.isArray(result?.content)) raw=result.content.map(x=>x.text||"").join("\n");
+  if(!raw) throw new Error("Cloudflare AI returned no text. Please try again.");
+  const cleaned=raw.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/ ,"").trim();
   try{return JSON.parse(cleaned);}catch{return{answer:cleaned,raw:cleaned};}
 }
