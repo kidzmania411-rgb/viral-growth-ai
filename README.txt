@@ -13,7 +13,7 @@ AI VIDEO MAKER WORKFLOW (UPDATED)
 - The display decodes HTML-escaped JSON characters such as &#91; and &#93; before showing the content.
 - Create Video opens the built-in browser editor. Add scene images in story order, optional narration audio and optional background music. Captions can be edited before rendering.
 - The editor assembles those assets into a WebM video in the browser using Canvas and MediaRecorder. Rendering uses the device's processing power; keep the page open until it finishes.
-- The rendered video can be previewed, downloaded and attached directly to this website's YouTube upload page. The AI-generated title, description and tags are transferred from the editable production pack. Review visibility and press Upload to YouTube to publish.
+- The finished video created in YouTube AI Playground can be previewed, downloaded and attached directly to this website's YouTube upload page. The AI-generated title, description and tags are transferred from the editable production pack. Review visibility and press Upload to YouTube to publish.
 - This built-in editor assembles still images, captions and audio. It does not generate AI moving clips or AI narration. Users must provide scene images and audio files. It does not include advanced timeline editing, keyframe animation or professional transitions.
 
 FILES
@@ -63,3 +63,4 @@ TROUBLESHOOTING
 - If upload fails, confirm that Google was reconnected with YouTube upload permission. Files above 45 MB should be uploaded through YouTube Studio.
 
 This package does not deploy itself or change your Cloudflare account. Deploy it to your existing project; do not create a new Worker or delete existing data.
+\n\nYOUTUBE AI PLAYGROUND HANDOFF\nThe Create with YouTube AI button copies the generated main prompt and opens YouTube. It cannot automatically type into YouTube's AI Playground because YouTube does not expose a public prompt-prefill API/deep link. Paste the copied prompt into AI Playground > Create video > Describe your idea. Individual scene prompts can be copied separately. After creating and saving your video, return to Viral Growth AI, choose the video file on Upload Video, review metadata and press Upload to YouTube.\n
