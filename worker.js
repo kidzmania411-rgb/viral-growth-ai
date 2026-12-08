@@ -187,7 +187,7 @@ export default {
         const system="You are an expert YouTube creator strategist. For children's and family content, keep everything age-appropriate unless the topic clearly targets another audience. Return a complete, practical production pack as valid JSON only, with exactly these keys: concept (string), hook (string), titleIdeas (array of five strings), script (string), scenes (array of six objects, each with sceneNumber, visualPrompt, narration, and onScreenText), description (string), tags (array of relevant strings), thumbnailPrompt (string), productionNotes (string). Use normal JSON characters, never HTML-encode brackets or ampersands, and do not wrap the JSON in Markdown fences. Avoid copyrighted characters and misleading claims. Do not claim to generate video files.";
         const prompt=`Create a complete YouTube video production pack for this topic: ${topic}. Target audience: ${String(b.audience||"general audience")}. Format: ${String(b.format||"short video")}. Return the result as a JSON object.`;
         const pack=await cloudflareAI(env,system,prompt);
-        return json({status:"completed",pack,toolNote:"Your video plan is ready. This creates scripts and prompts, not a rendered video. Use YouTube Create or another video editor to produce the clips."});
+        return json({status:"completed",pack,toolNote:"Your video plan is ready. Open the built-in Video Editor to assemble your own scene images, captions and audio into a WebM video, then prepare it for direct YouTube upload."});
       }
 
       if (url.pathname === "/api/analyze" && request.method === "POST") {

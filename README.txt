@@ -11,9 +11,10 @@ AI PROVIDER
 AI VIDEO MAKER WORKFLOW (UPDATED)
 - AI Video Maker now displays editable fields for the concept, hook, title ideas, full script, scene prompts, YouTube description, tags, thumbnail prompt and production notes.
 - The display decodes HTML-escaped JSON characters such as &#91; and &#93; before showing the content.
-- Create Video copies the edited production pack and attempts to open YouTube Create on Android. If the app is not installed or the device cannot open it, the Google Play page is opened.
-- Prepare YouTube Upload transfers the edited first title, description and tags into this website's Upload Video page. You still need to choose the finished video file and press Upload.
-- YouTube Create has no public API for this website to automatically fill its editor. The prompts are copied to the clipboard, but the creator may still need to paste them into YouTube Create manually. This website generates scripts and prompts; it does not render video clips. Availability of YouTube Create and its features depends on device and country.
+- Create Video opens the built-in browser editor. Add scene images in story order, optional narration audio and optional background music. Captions can be edited before rendering.
+- The editor assembles those assets into a WebM video in the browser using Canvas and MediaRecorder. Rendering uses the device's processing power; keep the page open until it finishes.
+- The rendered video can be previewed, downloaded and attached directly to this website's YouTube upload page. The AI-generated title, description and tags are transferred from the editable production pack. Review visibility and press Upload to YouTube to publish.
+- This built-in editor assembles still images, captions and audio. It does not generate AI moving clips or AI narration. Users must provide scene images and audio files. It does not include advanced timeline editing, keyframe animation or professional transitions.
 
 FILES
 - worker.js
@@ -40,7 +41,9 @@ REMOVE / NO LONGER REQUIRED
 
 IMPORTANT LIMITATIONS
 - Free Workers AI usage is capped by Cloudflare's published daily allowance and model availability. It is not unlimited or guaranteed to remain free forever.
-- AI Video Maker generates concepts, scripts, scene prompts and metadata. It does not render video clips. Use YouTube Create or another video editor for actual video production.
+- AI Video Maker generates concepts, scripts, scene prompts and metadata. The built-in editor assembles user-provided still images, captions and audio into WebM; it does not generate AI moving clips or AI voice.
+- The built-in renderer relies on browser Canvas/MediaRecorder support and device resources. Long videos or large image/audio files may fail or run slowly on phones.
+- Uploads are sent through the Cloudflare Worker. This package limits uploads to 45 MB in the page to reduce failures; larger videos should be uploaded through YouTube Studio. YouTube API quota and channel upload restrictions apply.
 - YouTube Data API does not expose every YouTube Studio setting or private analytics such as CTR, impressions, retention and revenue.
 - Keyword suggestions are autocomplete ideas; exact search volume is not provided. Viral Finder shows public high-view videos and cannot guarantee virality.
 - Direct upload passes video files through a Cloudflare Worker; platform request/body limits apply. Use YouTube Studio for large files.
@@ -56,6 +59,7 @@ TROUBLESHOOTING
 - If AI says the binding is missing, check Cloudflare Worker Settings > Bindings and add Workers AI binding with variable name AI.
 - If AI reports quota/Neuron exhaustion, wait for the daily reset or review Cloudflare Workers AI usage.
 - If YouTube reports insufficientPermissions, reconnect Google and approve the requested scopes.
-- If upload fails for a large file, use YouTube Studio directly.
+- If rendering fails, try fewer images, shorter duration or the latest Chrome browser.
+- If upload fails, confirm that Google was reconnected with YouTube upload permission. Files above 45 MB should be uploaded through YouTube Studio.
 
 This package does not deploy itself or change your Cloudflare account. Deploy it to your existing project; do not create a new Worker or delete existing data.
