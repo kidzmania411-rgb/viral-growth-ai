@@ -68,7 +68,7 @@ export default {
 
       if (url.pathname === "/api/channel" && request.method === "GET") {
         const {token,owner}=await authorized(request,env);
-        const d=await yt("channels?part=snippet,statistics,contentDetails,brandingSettings&id="+encodeURIComponent(owner.channelId),token);
+        const d=await yt("channels?part=snippet,statistics,contentDetails,brandingSettings,status&id="+encodeURIComponent(owner.channelId),token);
         if(!d.items?.length) throw new Error("Connected channel could not be loaded.");
         const c=d.items[0];
         return json({channel:c,uploadsPlaylistId:c.contentDetails?.relatedPlaylists?.uploads||null});
@@ -103,6 +103,7 @@ export default {
         if(typeof snippet.tags==="string") snippet.tags=snippet.tags.split(",").map(x=>x.trim()).filter(Boolean);
         const status={...st};
         if(b.privacyStatus) status.privacyStatus=b.privacyStatus;
+        if(typeof b.selfDeclaredMadeForKids==="boolean") status.selfDeclaredMadeForKids=b.selfDeclaredMadeForKids;
         const body={id:b.videoId,snippet,status};
         const updated=await yt("videos?part=snippet,status",token,{method:"PUT",body:JSON.stringify(body)});
         return json({success:true,video:updated});
@@ -110,23 +111,42 @@ export default {
 
       if (url.pathname === "/api/channel/update" && request.method === "POST") {
         const {token,owner}=await authorized(request,env); const b=await request.json();
-        const d=await yt("channels?part=snippet,brandingSettings&id="+encodeURIComponent(owner.channelId),token);
+        const d=await yt("channels?part=brandingSettings,status&id="+encodeURIComponent(owner.channelId),token);
         if(!d.items?.length) throw new Error("Channel not found.");
-        const c=d.items[0], snippet={...(c.snippet||{})}, brandingSettings={...(c.brandingSettings||{}),channel:{...(c.brandingSettings?.channel||{})}};
-        for(const k of ["description","country"]) if(b[k]!==undefined) snippet[k]=b[k];
-        if(b.keywords!==undefined) brandingSettings.channel.keywords=String(b.keywords).trim();
-        const updated=await yt("channels?part=snippet,brandingSettings",token,{method:"PUT",body:JSON.stringify({id:owner.channelId,snippet,brandingSettings})});
-        return json({success:true,channel:updated});
+        const c=d.items[0], brandingSettings={...(c.brandingSettings||{}),channel:{...(c.brandingSettings?.channel||{})}};
+        if(b.description!==undefined) brandingSettings.channel.description=String(b.description).slice(0,5000);
+        if(b.country!==undefined) brandingSettings.channel.country=String(b.country).trim().toUpperCase().slice(0,2);
+        if(b.keywords!==undefined) brandingSettings.channel.keywords=String(b.keywords).trim().slice(0,500);
+        const updated=await yt("channels?part=brandingSettings",token,{method:"PUT",body:JSON.stringify({id:owner.channelId,brandingSettings})});
+        let audienceUpdated=null;
+        if(typeof b.selfDeclaredMadeForKids==="boolean") audienceUpdated=await yt("channels?part=status",token,{method:"PUT",body:JSON.stringify({id:owner.channelId,status:{selfDeclaredMadeForKids:b.selfDeclaredMadeForKids}})});
+        return json({success:true,channel:updated,audience:audienceUpdated?.status?.selfDeclaredMadeForKids});
+      }
+
+      if (url.pathname === "/api/channel/banner" && request.method === "POST") {
+        const {token,owner}=await authorized(request,env); const form=await request.formData(),file=form.get("banner");
+        if(!file||typeof file.arrayBuffer!=="function") return json({error:"Choose a channel banner image."},400);
+        if(!["image/jpeg","image/png"].includes(file.type)) return json({error:"Channel banner must be a JPG or PNG image."},400);
+        if(file.size>6*1024*1024) return json({error:"YouTube channel banners must be 6 MB or smaller."},400);
+        const uploaded=await fetch("https://www.googleapis.com/upload/youtube/v3/channelBanners/insert?channelId="+encodeURIComponent(owner.channelId),{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":file.type},body:await file.arrayBuffer()});
+        const banner=await uploaded.json(); if(!uploaded.ok) throw new Error(banner.error?.message||"YouTube rejected the banner image.");
+        const current=await yt("channels?part=brandingSettings&id="+encodeURIComponent(owner.channelId),token);
+        const settings={...(current.items?.[0]?.brandingSettings||{}),channel:{...(current.items?.[0]?.brandingSettings?.channel||{})},image:{...(current.items?.[0]?.brandingSettings?.image||{}),bannerExternalUrl:banner.url}};
+        await yt("channels?part=brandingSettings",token,{method:"PUT",body:JSON.stringify({id:owner.channelId,brandingSettings:settings})});
+        return json({success:true,message:"Channel banner updated.",bannerUrl:banner.url});
       }
 
       if (url.pathname === "/api/upload" && request.method === "POST") {
         const {token}=await authorized(request,env);
         const form=await request.formData(), file=form.get("video");
         if(!file || typeof file.arrayBuffer!=="function") return json({error:"Choose a video file."},400);
+        if(file.size>45*1024*1024) return json({error:"Video uploads through this Worker are limited to 45 MB. Use YouTube Studio for larger files."},413);
         const title=String(form.get("title")||"").trim();
         if(!title) return json({error:"Video title is required."},400);
+        if(title.length>100) return json({error:"YouTube video titles must be 100 characters or fewer."},400);
         const tags=String(form.get("tags")||"").split(",").map(x=>x.trim()).filter(Boolean);
         const metadata={snippet:{title,description:String(form.get("description")||""),tags,categoryId:String(form.get("categoryId")||"22")},status:{privacyStatus:["private","unlisted","public"].includes(form.get("privacyStatus"))?form.get("privacyStatus"):"private"}};
+        const audience=form.get("selfDeclaredMadeForKids"); if(audience==="true"||audience==="false") metadata.status.selfDeclaredMadeForKids=audience==="true";
         const boundary="vga"+randomToken();
         const head="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify(metadata)+"\r\n--"+boundary+"\r\nContent-Type: "+(file.type||"application/octet-stream")+"\r\n\r\n";
         const tail="\r\n--"+boundary+"--";
@@ -145,6 +165,7 @@ export default {
         if(!videoId||!file||typeof file.arrayBuffer!=="function") return json({error:"Video and thumbnail are required."},400);
         const mime=file.type||"image/jpeg";
         if(!["image/jpeg","image/png"].includes(mime)) return json({error:"Thumbnail must be JPG or PNG."},400);
+        if(file.size>2*1024*1024) return json({error:"Custom thumbnails must be 2 MB or smaller."},400);
         const r=await fetch("https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId="+encodeURIComponent(videoId),{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":mime},body:await file.arrayBuffer()});
         const d=await r.json(); if(!r.ok)return json({error:d.error?.message||"Thumbnail upload failed."},r.status);
         return json({success:true,result:d});
@@ -171,12 +192,63 @@ export default {
         return json({query:q,videos:stats.map(v=>({id:v.id,title:v.snippet?.title,channelTitle:v.snippet?.channelTitle,publishedAt:v.snippet?.publishedAt,views:Number(v.statistics?.viewCount||0),likes:Number(v.statistics?.likeCount||0),thumbnail:v.snippet?.thumbnails?.medium?.url||v.snippet?.thumbnails?.default?.url, url:"https://www.youtube.com/watch?v="+v.id})).sort((a,b)=>b.views-a.views),note:"Results are public view-count leaders from the last 90 days, not a guarantee that a video is currently trending or will go viral."});
       }
 
+      if (url.pathname === "/api/competitors" && request.method === "POST") {
+        const {owner}=await authorized(request,env);
+        const b=await request.json(), query=String(b.query||"").trim();
+        if(!query) return json({error:"Enter your channel niche or a topic to find competitors."},400);
+        const apiKey=env.YOUTUBE_API_KEY;
+        if(!apiKey) return json({error:"YOUTUBE_API_KEY is not configured in Cloudflare Worker secrets."},503);
+        const max=Math.min(10,Math.max(3,Number(b.limit)||8));
+        const region=String(b.region||"PK").toUpperCase().slice(0,2);
+        const regionNames={PK:"Pakistan",US:"United States",GB:"United Kingdom",IN:"India",CA:"Canada",AU:"Australia",AE:"United Arab Emirates"};
+        const market=regionNames[region]||region;
+        const search=await fetch("https://www.googleapis.com/youtube/v3/search?part=snippet&type=channel&maxResults="+max+"&q="+encodeURIComponent(query+" "+market)+"&key="+encodeURIComponent(apiKey));
+        const sd=await search.json();
+        if(!search.ok) throw new Error(sd.error?.message||"YouTube competitor search failed.");
+        const ids=(sd.items||[]).map(x=>x.id?.channelId).filter(Boolean).filter(id=>id!==owner.channelId);
+        if(!ids.length) return json({query,competitors:[],insights:"No public competitor channels were found for this search. Try a broader niche phrase.",note:"Only publicly visible channel data is available."});
+        const cd=await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&id="+ids.join(",")+"&key="+encodeURIComponent(apiKey));
+        const channelsData=await cd.json();
+        if(!cd.ok) throw new Error(channelsData.error?.message||"Could not load competitor channel statistics.");
+        const competitors=(channelsData.items||[]).map(c=>({
+          channelId:c.id,title:c.snippet?.title||"YouTube channel",description:(c.snippet?.description||"").slice(0,500),
+          customUrl:c.snippet?.customUrl||"",thumbnail:c.snippet?.thumbnails?.medium?.url||c.snippet?.thumbnails?.default?.url||"",
+          subscribers:Number(c.statistics?.subscriberCount||0),totalViews:Number(c.statistics?.viewCount||0),videoCount:Number(c.statistics?.videoCount||0),
+          averageViewsPerPublishedVideo:Math.round(Number(c.statistics?.viewCount||0)/Math.max(1,Number(c.statistics?.videoCount||0))),
+          uploadsPlaylistId:c.contentDetails?.relatedPlaylists?.uploads||"",recentVideos:[]
+        }));
+        // Collect a small, bounded sample of recent public uploads to compare current topics.
+        const playlistResults=await Promise.all(competitors.slice(0,8).map(async c=>{
+          if(!c.uploadsPlaylistId)return {channelId:c.channelId,ids:[]};
+          const r=await fetch("https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&playlistId="+encodeURIComponent(c.uploadsPlaylistId)+"&maxResults=8&key="+encodeURIComponent(apiKey));
+          const d=await r.json(); if(!r.ok) return {channelId:c.channelId,ids:[]};
+          return {channelId:c.channelId,ids:(d.items||[]).map(x=>x.contentDetails?.videoId).filter(Boolean)};
+        }));
+        const videoIds=[...new Set(playlistResults.flatMap(x=>x.ids))].slice(0,50);
+        let videoMap={};
+        if(videoIds.length){const vr=await fetch("https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id="+videoIds.join(",")+"&key="+encodeURIComponent(apiKey));const vd=await vr.json();if(vr.ok)for(const v of vd.items||[])videoMap[v.id]=v;}
+        for(const item of playlistResults){const c=competitors.find(x=>x.channelId===item.channelId);if(!c)continue;c.recentVideos=item.ids.map(id=>videoMap[id]).filter(Boolean).map(v=>({id:v.id,title:v.snippet?.title||"",publishedAt:v.snippet?.publishedAt||"",views:Number(v.statistics?.viewCount||0),likes:Number(v.statistics?.likeCount||0),url:"https://www.youtube.com/watch?v="+v.id})).sort((a,b)=>b.views-a.views);c.averageRecentViews=c.recentVideos.length?Math.round(c.recentVideos.reduce((n,v)=>n+v.views,0)/c.recentVideos.length):0;c.topRecentVideo=c.recentVideos[0]||null;c.viewsPerSubscriber=c.subscribers?Number((c.averageRecentViews/c.subscribers).toFixed(2)):null;delete c.uploadsPlaylistId;}
+        competitors.sort((a,b)=>b.averageRecentViews-a.averageRecentViews||b.subscribers-a.subscribers);
+        let insights=null;
+        if(env.AI){
+          try{
+            const insightResult=await cloudflareAI(env,"You are a YouTube competitor research analyst. Use only the supplied public facts. Identify recurring topic patterns, packaging approaches and realistic content gaps. Never claim private analytics, CTR, retention, revenue or guaranteed virality. Return concise plain text with headings and 5 practical actions.",JSON.stringify({ownerChannel:owner.channelTitle,niche:query,market,competitors:competitors.map(c=>({title:c.title,subscribers:c.subscribers,averageRecentViews:c.averageRecentViews,viewsPerSubscriber:c.viewsPerSubscriber,recentVideos:c.recentVideos.slice(0,5).map(v=>({title:v.title,views:v.views}))}))}),1000);
+            insights=aiText(insightResult);
+          }catch(e){insights="Competitor data was loaded, but AI strategy analysis was unavailable: "+e.message;}
+        }
+        return json({query,region,market,competitors,competitorsReviewed:competitors.length,insights,note:"Competitors are ranked using a small sample of recent public uploads and channel statistics. View counts change over time. YouTube does not expose competitors' private impressions, click-through rate, retention, revenue or traffic sources."});
+      }
+
       if (url.pathname === "/api/coach" && request.method === "POST") {
         const {owner}=await authorized(request,env); const b=await request.json();
         const prompt=String(b.question||"").trim(); if(!prompt)return json({error:"Write a question first."},400);
-        const context=String(b.context||"").slice(0,12000);
-        const answer=await cloudflareAI(env,"You are a practical YouTube growth coach. Give specific, honest, concise advice. Never promise virality or invent analytics. Distinguish evidence from hypotheses. Return readable plain text with clear headings and numbered actions, not JSON.",`Channel: ${owner.channelTitle}\nContext: ${context}\nCreator question: ${prompt}`);
-        return json({answer:aiText(answer)});
+        if(prompt.length>1500)return json({error:"Please keep your question under 1,500 characters."},400);
+        const context=String(b.context||"").slice(0,7000);
+        if(!env.AI) return json({error:"Cloudflare Workers AI binding AI is not enabled for this Worker. Check wrangler.jsonc and the Worker AI binding."},503);
+        try{
+          const answer=await cloudflareAI(env,"You are a practical YouTube growth coach for a creator. Give a direct answer, then 3 to 5 numbered actions. Use the supplied channel facts only; do not invent analytics, promise virality, or recommend misleading metadata. Distinguish evidence from hypotheses. Keep the response under 250 words and use plain text, not JSON.",`Channel: ${owner.channelTitle}\nContext: ${context}\nCreator question: ${prompt}`,1200);
+          return json({answer:aiText(answer),model:"@cf/zai-org/glm-4.7-flash"});
+        }catch(e){const msg=e.message||"Cloudflare AI failed.";return json({error:msg},/limit|quota|429|capacity|3040/i.test(msg)?429:503)}
       }
 
       if (url.pathname === "/api/channel/recommendations" && request.method === "POST") {
@@ -184,7 +256,7 @@ export default {
         const c=await yt("channels?part=snippet,statistics,brandingSettings&id="+encodeURIComponent(owner.channelId),token);
         const channel=c.items?.[0]; if(!channel) throw new Error("Channel not found.");
         const recent=await publicUploadsForOwner(owner.channelId,token,env,20);
-        const payload={channel:{title:channel.snippet?.title,description:channel.snippet?.description,country:channel.snippet?.country,keywords:channel.brandingSettings?.channel?.keywords,subscribers:channel.statistics?.subscriberCount,views:channel.statistics?.viewCount,videoCount:channel.statistics?.videoCount,hasBanner:!!channel.brandingSettings?.image?.bannerExternalUrl},recentVideos:recent.map(v=>({title:v.snippet?.title,description:(v.snippet?.description||"").slice(0,250),views:v.statistics?.viewCount,likes:v.statistics?.likeCount}))};
+        const payload={channel:{title:channel.snippet?.title,description:channel.brandingSettings?.channel?.description||channel.snippet?.description,country:channel.brandingSettings?.channel?.country||channel.snippet?.country,keywords:channel.brandingSettings?.channel?.keywords,subscribers:channel.statistics?.subscriberCount,views:channel.statistics?.viewCount,videoCount:channel.statistics?.videoCount,hasBanner:!!channel.brandingSettings?.image?.bannerExternalUrl},recentVideos:recent.map(v=>({title:v.snippet?.title,description:(v.snippet?.description||"").slice(0,250),views:v.statistics?.viewCount,likes:v.statistics?.likeCount}))};
         const advice=await cloudflareAI(env,"You are an evidence-led YouTube channel strategist. This channel strategy is for general audiences and adults, not specifically children. Do not recommend falsely labeling child-directed videos. Return valid JSON only with keys: summary (string), strengths (array of strings), priorities (array of strings), suggestedDescription (string), suggestedKeywords (array of strings), brandingAdvice (array of strings), contentIdeas (array of strings), monetizationReadiness (array of strings), sevenDayPlan (array of strings). Do not invent analytics or guarantee virality.",JSON.stringify(payload));
         return json({recommendations:advice,channel:payload.channel});
       }
@@ -269,7 +341,7 @@ async function publicUploadsForOwner(channelId,token,env,limit){
   const ids=(pg.items||[]).map(x=>x.contentDetails?.videoId).filter(Boolean);if(!ids.length)return[];
   const v=await yt("videos?part=snippet,statistics&id="+ids.join(","),token);return v.items||[];
 }
-async function cloudflareAI(env,system,prompt){
+async function cloudflareAI(env,system,prompt,maxTokens=3000){
   if(!env.AI) throw new Error("Cloudflare Workers AI is not connected. Add an AI binding named AI in your Worker settings.");
   const model="@cf/zai-org/glm-4.7-flash";
   let result;
@@ -279,7 +351,7 @@ async function cloudflareAI(env,system,prompt){
         {role:"system",content:system},
         {role:"user",content:prompt}
       ],
-      max_completion_tokens:3000,
+      max_completion_tokens:maxTokens,
       temperature:0.7
     });
   }catch(e){
@@ -297,6 +369,10 @@ async function cloudflareAI(env,system,prompt){
   else if(Array.isArray(result?.content)) raw=result.content.map(x=>x.text||"").join("\n");
   if(!raw) throw new Error("Cloudflare AI returned no text. Please try again.");
   const cleaned=raw.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/ ,"").trim();
-  const decoded=cleaned.replace(/&#91;|&lbrack;/gi,"[").replace(/&#93;|&rbrack;/gi,"]").replace(/&amp;/gi,"&").replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,"<").replace(/&gt;/gi,">");
-  try{return JSON.parse(decoded);}catch{return{answer:decoded,raw:decoded};}
+  const decoded=cleaned.replace(/<think>[\s\S]*?<\/think>/gi,"").replace(/&#91;|&lbrack;/gi,"[").replace(/&#93;|&rbrack;/gi,"]").replace(/&amp;/gi,"&").replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,"<").replace(/&gt;/gi,">").trim();
+  try{return JSON.parse(decoded);}catch{
+    const start=decoded.indexOf("{"),end=decoded.lastIndexOf("}");
+    if(start>=0&&end>start){try{return JSON.parse(decoded.slice(start,end+1));}catch{}}
+    return{answer:decoded,raw:decoded};
+  }
 }

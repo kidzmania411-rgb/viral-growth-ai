@@ -1,76 +1,101 @@
-VIRAL GROWTH AI — CLOUDFLARE WORKERS AI BUILD
-================================================
+VIRAL GROWTH AI — CHANNEL STUDIO + COMPETITOR RESEARCH BUILD
+============================================================
+
+WHAT IS INCLUDED
+----------------
+- Responsive light-theme web dashboard for phones and desktop.
+- Google / YouTube OAuth connection using the existing OAUTH_KV session/token storage.
+- Channel overview: subscriber count, total views, video count, channel identity and uploads.
+- Channel Studio: edit channel description, country, keywords and channel-level audience designation; upload a channel banner.
+- Video Library: view the connected channel's recent uploads.
+- Video SEO: edit title, description, tags, visibility and the individual video's Made for Kids designation; upload a custom thumbnail where the channel is eligible.
+- AI channel recommendations and video SEO recommendations.
+- Keyword Research: YouTube autocomplete suggestions and a limited public search sample. Exact keyword search volume is not exposed by this API.
+- Viral Finder: recent high-view public videos around a search topic. High views do not prove future virality.
+- Competitor Research: find up to 10 channels by niche and market, compare public subscriber/view/video counts, sample recent uploads, and request an AI strategy summary.
+- AI Growth Coach: asks Cloudflare Workers AI for short, practical recommendations using channel context.
+- AI Video Maker: produces a concept, hook, five title ideas, script, six connected scene prompts of approximately 10 seconds each, description, tags, thumbnail prompt and production notes.
+- YouTube AI Playground handoff: copies the prompt and opens YouTube. You must paste the prompt into AI Playground yourself.
+- Upload Video: choose the completed video file downloaded from YouTube AI Playground, review metadata/audience/visibility, then upload it to the connected channel.
 
 AI PROVIDER
-- Gemini and OpenAI API calls have been removed.
+-----------
 - AI text features use Cloudflare Workers AI model @cf/zai-org/glm-4.7-flash.
-- No separate AI API key or paid AI provider key is required.
-- Cloudflare Free includes a shared daily Workers AI allowance (currently 10,000 Neurons/day). It is limited, not unlimited; requests may stop after the allowance is used or during capacity limits. Check Cloudflare AI usage for current account limits.
+- No Gemini key or OpenAI API key is used by this build.
+- wrangler.jsonc declares the Workers AI binding named AI.
+- Cloudflare Workers AI has usage limits and may return quota/capacity errors. It is not unlimited. Availability and allowances are controlled by Cloudflare and can change.
 
+IMPORTANT VIDEO WORKFLOW LIMITS
+-------------------------------
+- This app generates prompts, scripts and metadata. It does not generate the actual moving video clips itself.
+- YouTube does not expose a public API or supported deep link for an external website to prefill/control its AI Playground prompt field. Viral Growth AI copies the prompt and opens YouTube; paste it into AI Playground > Create video > Describe your idea.
+- Create the clips in YouTube AI Playground, assemble/save the finished video there, download the finished video to your phone/computer, return to Viral Growth AI, select that file, and press Upload to YouTube.
+- Actual clip length and AI Playground availability are controlled by YouTube and may vary by account, country and feature rollout.
+- Uploads in this interface are limited to 45 MB to reduce Cloudflare Worker request/body failures. Use YouTube Studio for larger files. The upload path and API quota/channel restrictions still apply.
 
-AI VIDEO MAKER WORKFLOW (UPDATED)
-- AI Video Maker now displays editable fields for the concept, hook, title ideas, full script, scene prompts, YouTube description, tags, thumbnail prompt and production notes.
-- The display decodes HTML-escaped JSON characters such as &#91; and &#93; before showing the content.
-- Create Video opens the built-in browser editor. Add scene images in story order, optional narration audio and optional background music. Captions can be edited before rendering.
-- The editor assembles those assets into a WebM video in the browser using Canvas and MediaRecorder. Rendering uses the device's processing power; keep the page open until it finishes.
-- The finished video created in YouTube AI Playground can be previewed, downloaded and attached directly to this website's YouTube upload page. The AI-generated title, description and tags are transferred from the editable production pack. Review visibility and press Upload to YouTube to publish.
-- This built-in editor assembles still images, captions and audio. It does not generate AI moving clips or AI narration. Users must provide scene images and audio files. It does not include advanced timeline editing, keyframe animation or professional transitions.
+CHANNEL SETTINGS AND YOUTUBE LIMITS
+-----------------------------------
+- The app can update supported channel branding fields: description, country and keywords; it can set the channel-level self-declared Made for Kids status and upload a channel banner.
+- YouTube does not allow this app to change the channel profile picture through the supported Data API. Channel name/handle and some advanced settings must be changed in YouTube Studio.
+- The app includes channel-level and individual-video audience controls. Select Made for Kids only when the channel/video is actually directed to children. A channel-level setting does not override the need to classify child-directed individual videos accurately.
+- YouTube's public API does not reveal competitor private impressions, click-through rate, audience retention, revenue or traffic sources. Competitor analysis uses public statistics and a bounded sample of recent public uploads.
+- Public channel search, keyword research, video search, uploads and thumbnail changes consume YouTube API quota. Custom thumbnails depend on YouTube channel eligibility.
+- Scores and recommendations are diagnostics, not official YouTube ranking scores. No feature can guarantee views, virality or monetization.
 
 FILES
+-----
 - worker.js
 - public/index.html
-- wrangler.jsonc (adds the AI binding)
+- wrangler.jsonc
 
-DEPLOY
-1. Back up your current files.
-2. Replace worker.js and public/index.html with the files in this package.
-3. Replace wrangler.jsonc with the included file, or add this exact binding to your existing Wrangler configuration: { "ai": { "binding": "AI" } }. Keep all your existing settings too.
-4. Commit/push the replacement files and let your existing Cloudflare deployment run.
-5. In Cloudflare, verify the Worker has an AI binding named AI. With Wrangler, the included config declares it.
-6. Keep your existing OAUTH_KV binding and all Google OAuth / YouTube secrets unchanged.
+DEPLOYMENT — KEEP YOUR EXISTING PROJECT
+---------------------------------------
+1. Back up your current GitHub/Cloudflare project files.
+2. Replace worker.js with the worker.js from this package.
+3. Replace public/index.html with the public/index.html from this package.
+4. Keep your existing wrangler.jsonc settings. Ensure it contains an AI binding named AI, as shown in the included wrangler.jsonc. Do not remove the assets binding, OAUTH_KV binding, or other existing settings.
+5. Commit/push the replacement files to your existing GitHub repository and allow the existing Cloudflare deployment to finish.
+6. In Cloudflare Worker settings, confirm the Workers AI binding variable name is AI and the existing KV binding name is OAUTH_KV.
+7. Confirm all existing secrets below remain configured.
+8. Open the deployed website, reconnect Google/YouTube, and approve the requested scopes. Reconnection is important so Google grants the upload/edit permissions requested by this build.
+9. Test the channel dashboard, AI Coach, competitor search and a private test upload before publishing publicly.
 
-KEEP THESE EXISTING SECRETS / VARIABLES
+KEEP THESE EXISTING SECRETS / BINDINGS
+--------------------------------------
+Secrets:
 - GOOGLE_CLIENT_ID
 - GOOGLE_CLIENT_SECRET
 - TOKEN_ENCRYPTION_KEY
 - OWNER_EMAIL
 - YOUTUBE_API_KEY
 
-REMOVE / NO LONGER REQUIRED
-- GEMINI_API_KEY and GEMINI_MODEL are no longer used by this build. You may leave them in Cloudflare; they are ignored. Do not remove or change TOKEN_ENCRYPTION_KEY or OAUTH_KV.
+Binding:
+- OAUTH_KV (keep the existing namespace and data)
+- AI (Workers AI binding; variable name exactly AI)
 
-IMPORTANT LIMITATIONS
-- Free Workers AI usage is capped by Cloudflare's published daily allowance and model availability. It is not unlimited or guaranteed to remain free forever.
-- AI Video Maker generates concepts, scripts, scene prompts and metadata. The built-in editor assembles user-provided still images, captions and audio into WebM; it does not generate AI moving clips or AI voice.
-- The built-in renderer relies on browser Canvas/MediaRecorder support and device resources. Long videos or large image/audio files may fail or run slowly on phones.
-- Uploads are sent through the Cloudflare Worker. This package limits uploads to 45 MB in the page to reduce failures; larger videos should be uploaded through YouTube Studio. YouTube API quota and channel upload restrictions apply.
-- YouTube Data API does not expose every YouTube Studio setting or private analytics such as CTR, impressions, retention and revenue.
-- Keyword suggestions are autocomplete ideas; exact search volume is not provided. Viral Finder shows public high-view videos and cannot guarantee virality.
-- Direct upload passes video files through a Cloudflare Worker; platform request/body limits apply. Use YouTube Studio for large files.
-- YouTube API quota applies. Custom thumbnail uploads depend on channel eligibility.
-- All edits are sent to YouTube only after you press the relevant Save/Upload button.
+GEMINI_API_KEY is no longer used. You may leave it in Cloudflare; it is ignored. Do not remove or change TOKEN_ENCRYPTION_KEY or OAUTH_KV. Changing TOKEN_ENCRYPTION_KEY makes existing encrypted Google token data unreadable.
 
-SECURITY
-- Never paste API keys or OAuth secrets into public GitHub files or the website frontend.
-- Keep TOKEN_ENCRYPTION_KEY unchanged. Changing it makes the existing encrypted Google token unreadable.
-- Do not delete OAUTH_KV or its existing data.
+TESTING STATUS FOR THIS PACKAGE
+-------------------------------
+- Worker JavaScript syntax check: passed.
+- Frontend JavaScript syntax check: passed.
+- Frontend static checks for missing DOM IDs, undefined inline handlers, and navigation/page mismatches: passed.
+- Simulated backend tests for competitor research, AI Growth Coach, channel description/keywords/country/audience updates, channel banner update flow and health route: passed.
+- These are local/simulated tests. This package has not been deployed to your Cloudflare account and has not been live-tested against your Google/YouTube account or your actual Workers AI allowance.
 
 TROUBLESHOOTING
-- If AI says the binding is missing, check Cloudflare Worker Settings > Bindings and add Workers AI binding with variable name AI.
-- If AI reports quota/Neuron exhaustion, wait for the daily reset or review Cloudflare Workers AI usage.
-- If YouTube reports insufficientPermissions, reconnect Google and approve the requested scopes.
-- If rendering fails, try fewer images, shorter duration or the latest Chrome browser.
-- If upload fails, confirm that Google was reconnected with YouTube upload permission. Files above 45 MB should be uploaded through YouTube Studio.
+---------------
+- If AI reports a missing binding, open Cloudflare Worker Settings > Bindings and add Workers AI with variable name AI.
+- If AI reports quota, neurons or capacity errors, wait for the allowance to reset or check Cloudflare Workers AI usage.
+- If Google reports insufficientPermissions, reconnect the account and approve the requested permissions.
+- If channel/banner updates fail, verify the Google account owns the channel and has permission to manage it. Banner must be JPG/PNG, 16:9, at least 2048 x 1152 px and no larger than 6 MB.
+- If YouTube upload fails, check OAuth permissions and upload file size. For files larger than 45 MB, use YouTube Studio.
+- If competitor search fails, check YOUTUBE_API_KEY, YouTube Data API activation and daily quota in Google Cloud Console.
+
+SECURITY
+--------
+- Never put API keys or OAuth secrets in public GitHub files or frontend JavaScript.
+- Keep all secrets in Cloudflare Worker secrets.
+- Do not delete OAUTH_KV or its existing data.
 
 This package does not deploy itself or change your Cloudflare account. Deploy it to your existing project; do not create a new Worker or delete existing data.
-\n\nYOUTUBE AI PLAYGROUND HANDOFF\nThe Create with YouTube AI button copies the generated main prompt and opens YouTube. It cannot automatically type into YouTube's AI Playground because YouTube does not expose a public prompt-prefill API/deep link. Paste the copied prompt into AI Playground > Create video > Describe your idea. Individual scene prompts can be copied separately. After creating and saving your video, return to Viral Growth AI, choose the video file on Upload Video, review metadata and press Upload to YouTube.\n
-
-LATEST UPDATE NOTES
-- The dashboard now uses a light theme and responsive layout.
-- Channel Studio previews the channel avatar and banner URL when YouTube returns them, and offers an AI channel audit with prioritized recommendations.
-- Video SEO now includes an AI audit for the selected video's title, description, tags, thumbnail concept and retention suggestions. Recommendations are advisory; apply changes by editing fields and pressing Save.
-- AI Growth Coach output handling is more robust, including object/string responses and HTML-entity decoding for AI-generated JSON.
-- New video plans target general audiences and adults by default and request six connected approximately 10-second scene prompts. The actual duration supported by YouTube AI Playground is controlled by YouTube.
-- Audience preference in this app is a content-strategy setting only. The channel-level Made for Kids setting must be changed by the owner in YouTube Studio. Videos genuinely directed to children must still be classified accurately.
-- YouTube Data API does not provide a supported method for changing a channel profile picture. Some channel branding and audience controls must be completed in YouTube Studio. The app can preview existing avatar/banner information and link to Studio.
-- AI recommendations use available public channel/video information. Private CTR, impressions, retention and revenue require Analytics access and are not fabricated. No tool can guarantee virality or monetization.
