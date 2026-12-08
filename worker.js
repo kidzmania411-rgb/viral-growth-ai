@@ -175,8 +175,27 @@ export default {
         const {owner}=await authorized(request,env); const b=await request.json();
         const prompt=String(b.question||"").trim(); if(!prompt)return json({error:"Write a question first."},400);
         const context=String(b.context||"").slice(0,12000);
-        const answer=await cloudflareAI(env,"You are a practical YouTube growth coach. Give specific, honest, concise advice. Never promise virality or invent analytics. Distinguish evidence from hypotheses.",`Channel: ${owner.channelTitle}\nContext: ${context}\nCreator question: ${prompt}`);
-        return json({answer});
+        const answer=await cloudflareAI(env,"You are a practical YouTube growth coach. Give specific, honest, concise advice. Never promise virality or invent analytics. Distinguish evidence from hypotheses. Return readable plain text with clear headings and numbered actions, not JSON.",`Channel: ${owner.channelTitle}\nContext: ${context}\nCreator question: ${prompt}`);
+        return json({answer:aiText(answer)});
+      }
+
+      if (url.pathname === "/api/channel/recommendations" && request.method === "POST") {
+        const {token,owner}=await authorized(request,env);
+        const c=await yt("channels?part=snippet,statistics,brandingSettings&id="+encodeURIComponent(owner.channelId),token);
+        const channel=c.items?.[0]; if(!channel) throw new Error("Channel not found.");
+        const recent=await publicUploadsForOwner(owner.channelId,token,env,20);
+        const payload={channel:{title:channel.snippet?.title,description:channel.snippet?.description,country:channel.snippet?.country,keywords:channel.brandingSettings?.channel?.keywords,subscribers:channel.statistics?.subscriberCount,views:channel.statistics?.viewCount,videoCount:channel.statistics?.videoCount,hasBanner:!!channel.brandingSettings?.image?.bannerExternalUrl},recentVideos:recent.map(v=>({title:v.snippet?.title,description:(v.snippet?.description||"").slice(0,250),views:v.statistics?.viewCount,likes:v.statistics?.likeCount}))};
+        const advice=await cloudflareAI(env,"You are an evidence-led YouTube channel strategist. This channel strategy is for general audiences and adults, not specifically children. Do not recommend falsely labeling child-directed videos. Return valid JSON only with keys: summary (string), strengths (array of strings), priorities (array of strings), suggestedDescription (string), suggestedKeywords (array of strings), brandingAdvice (array of strings), contentIdeas (array of strings), monetizationReadiness (array of strings), sevenDayPlan (array of strings). Do not invent analytics or guarantee virality.",JSON.stringify(payload));
+        return json({recommendations:advice,channel:payload.channel});
+      }
+
+      if (url.pathname === "/api/video/recommendations" && request.method === "POST") {
+        const {token,owner}=await authorized(request,env); const b=await request.json();
+        if(!b.videoId) return json({error:"Choose a video first."},400);
+        const d=await yt("videos?part=snippet,statistics,status,contentDetails&id="+encodeURIComponent(b.videoId),token);
+        const v=d.items?.[0]; if(!v) throw new Error("Video not found.");
+        const advice=await cloudflareAI(env,"You are an evidence-led YouTube video SEO strategist for general audiences and adults. Analyze the supplied metadata and public stats. Return valid JSON only with keys: diagnosis (string), titleOptions (array of five strings), bestTitle (string), improvedDescription (string), suggestedTags (array of strings), thumbnailConcept (string), retentionActions (array of strings), applyNotes (array of strings). Never promise virality. Do not invent CTR, impressions or retention.",JSON.stringify({channel:owner.channelTitle,video:{title:v.snippet?.title,description:v.snippet?.description,tags:v.snippet?.tags,categoryId:v.snippet?.categoryId,views:v.statistics?.viewCount,likes:v.statistics?.likeCount,privacy:v.status?.privacyStatus}}));
+        return json({recommendations:advice,videoId:v.id});
       }
 
       if (url.pathname === "/api/ai/create" && request.method === "POST") {
@@ -184,8 +203,8 @@ export default {
         if(!env.AI) return json({error:"Cloudflare Workers AI binding is not configured. Add an AI binding named AI to this Worker."},503);
         const b=await request.json(), topic=String(b.topic||"").trim();
         if(!topic)return json({error:"Enter a topic or idea."},400);
-        const system="You are an expert YouTube creator strategist. For children's and family content, keep everything age-appropriate unless the topic clearly targets another audience. Return a complete, practical production pack as valid JSON only, with exactly these keys: concept (string), hook (string), titleIdeas (array of five strings), script (string), scenes (array of six objects, each with sceneNumber, visualPrompt, narration, and onScreenText), description (string), tags (array of relevant strings), thumbnailPrompt (string), productionNotes (string). Use normal JSON characters, never HTML-encode brackets or ampersands, and do not wrap the JSON in Markdown fences. Avoid copyrighted characters and misleading claims. Do not claim to generate video files.";
-        const prompt=`Create a complete YouTube video production pack for this topic: ${topic}. Target audience: ${String(b.audience||"general audience")}. Format: ${String(b.format||"short video")}. Return the result as a JSON object.`;
+        const system="You are an expert YouTube creator strategist for general audiences and adults, not specifically child-directed content. Return a complete, practical production pack as valid JSON only, with exactly these keys: concept (string), hook (string), titleIdeas (array of five strings), script (string), scenes (array of six objects, each with sceneNumber, durationSeconds (10), visualPrompt, narration, and onScreenText), description (string), tags (array of relevant strings), thumbnailPrompt (string), productionNotes (string). Structure scenes as consecutive approximately 10-second clips that can be created separately and assembled into one coherent story. Maintain character, setting, wardrobe and visual continuity across scenes. Use normal JSON characters, never HTML-encode brackets or ampersands, and do not wrap JSON in Markdown fences. Avoid copyrighted characters and misleading claims. Do not claim to generate video files. Never recommend marking genuinely child-directed content as not made for kids.";
+        const prompt=`Create a complete YouTube video production pack for this topic: ${topic}. Target audience: ${String(b.audience||"general audience and adults; not specifically made for kids")}. Format: ${String(b.format||"YouTube Shorts made from connected 10-second clips")}. Return the result as a JSON object.`;
         const pack=await cloudflareAI(env,system,prompt);
         return json({status:"completed",pack,toolNote:"Your video plan is ready. Open the built-in Video Editor to assemble your own scene images, captions and audio into a WebM video, then prepare it for direct YouTube upload."});
       }
@@ -235,6 +254,21 @@ async function publicUploads(c,key,limit){const pid=c.contentDetails?.relatedPla
 function basicAudit(c,vs){const issues=[];let score=100;const desc=c.snippet?.description||"",kw=c.brandingSettings?.channel?.keywords||"";if(desc.length<100){score-=25;issues.push("Expand your channel description to explain the audience, topics and upload value.");}if(!kw){score-=15;issues.push("Add relevant channel keywords in channel settings.");}if(!c.snippet?.country){score-=5;issues.push("Set the channel country if appropriate.");}if(!vs.length){score-=20;issues.push("No public uploads were found.");}return{score:Math.max(0,score),issues};}
 function basicVideoIssues(v){const s=v.snippet||{},a=[];if((s.title||"").length<35)a.push("Consider a clearer, more descriptive title.");if((s.description||"").length<150)a.push("Add a useful description with context and related phrases.");if(!(s.tags||[]).length)a.push("Add a small set of accurate tags.");return a;}
 function basicVideoScore(v){return Math.max(0,100-basicVideoIssues(v).length*15);}
+function aiText(value){
+  if(typeof value==="string") return value;
+  if(value&&typeof value.answer==="string") return value.answer;
+  if(value&&typeof value.recommendations==="string") return value.recommendations;
+  if(value&&typeof value.response==="string") return value.response;
+  if(value&&typeof value.output_text==="string") return value.output_text;
+  return JSON.stringify(value,null,2);
+}
+async function publicUploadsForOwner(channelId,token,env,limit){
+  const c=await yt("channels?part=contentDetails&id="+encodeURIComponent(channelId),token);
+  const pid=c.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;if(!pid)return[];
+  const pg=await yt("playlistItems?part=contentDetails&playlistId="+encodeURIComponent(pid)+"&maxResults="+Math.min(50,limit),token);
+  const ids=(pg.items||[]).map(x=>x.contentDetails?.videoId).filter(Boolean);if(!ids.length)return[];
+  const v=await yt("videos?part=snippet,statistics&id="+ids.join(","),token);return v.items||[];
+}
 async function cloudflareAI(env,system,prompt){
   if(!env.AI) throw new Error("Cloudflare Workers AI is not connected. Add an AI binding named AI in your Worker settings.");
   const model="@cf/zai-org/glm-4.7-flash";
@@ -263,5 +297,6 @@ async function cloudflareAI(env,system,prompt){
   else if(Array.isArray(result?.content)) raw=result.content.map(x=>x.text||"").join("\n");
   if(!raw) throw new Error("Cloudflare AI returned no text. Please try again.");
   const cleaned=raw.replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/ ,"").trim();
-  try{return JSON.parse(cleaned);}catch{return{answer:cleaned,raw:cleaned};}
+  const decoded=cleaned.replace(/&#91;|&lbrack;/gi,"[").replace(/&#93;|&rbrack;/gi,"]").replace(/&amp;/gi,"&").replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&lt;/gi,"<").replace(/&gt;/gi,">");
+  try{return JSON.parse(decoded);}catch{return{answer:decoded,raw:decoded};}
 }

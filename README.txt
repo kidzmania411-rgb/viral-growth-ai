@@ -64,3 +64,13 @@ TROUBLESHOOTING
 
 This package does not deploy itself or change your Cloudflare account. Deploy it to your existing project; do not create a new Worker or delete existing data.
 \n\nYOUTUBE AI PLAYGROUND HANDOFF\nThe Create with YouTube AI button copies the generated main prompt and opens YouTube. It cannot automatically type into YouTube's AI Playground because YouTube does not expose a public prompt-prefill API/deep link. Paste the copied prompt into AI Playground > Create video > Describe your idea. Individual scene prompts can be copied separately. After creating and saving your video, return to Viral Growth AI, choose the video file on Upload Video, review metadata and press Upload to YouTube.\n
+
+LATEST UPDATE NOTES
+- The dashboard now uses a light theme and responsive layout.
+- Channel Studio previews the channel avatar and banner URL when YouTube returns them, and offers an AI channel audit with prioritized recommendations.
+- Video SEO now includes an AI audit for the selected video's title, description, tags, thumbnail concept and retention suggestions. Recommendations are advisory; apply changes by editing fields and pressing Save.
+- AI Growth Coach output handling is more robust, including object/string responses and HTML-entity decoding for AI-generated JSON.
+- New video plans target general audiences and adults by default and request six connected approximately 10-second scene prompts. The actual duration supported by YouTube AI Playground is controlled by YouTube.
+- Audience preference in this app is a content-strategy setting only. The channel-level Made for Kids setting must be changed by the owner in YouTube Studio. Videos genuinely directed to children must still be classified accurately.
+- YouTube Data API does not provide a supported method for changing a channel profile picture. Some channel branding and audience controls must be completed in YouTube Studio. The app can preview existing avatar/banner information and link to Studio.
+- AI recommendations use available public channel/video information. Private CTR, impressions, retention and revenue require Analytics access and are not fabricated. No tool can guarantee virality or monetization.
