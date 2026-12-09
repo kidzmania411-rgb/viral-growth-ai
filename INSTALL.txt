@@ -1,0 +1,47 @@
+VIRAL GROWTH AI — MOTION AUTOPILOT REPLACEMENT PACKAGE
+
+PACKAGE CONTENTS
+- worker.js                 Complete replacement Cloudflare Worker backend
+- public/index.html         Complete replacement mobile-friendly light-theme interface
+- wrangler.jsonc            Existing project configuration, preserved
+- README.txt                Feature and limitation notes
+
+BEFORE REPLACING FILES
+1. Download/keep a backup of your current project.
+2. Do NOT delete the existing OAUTH_KV namespace or its data.
+3. Do NOT change TOKEN_ENCRYPTION_KEY. The existing encrypted Google refresh token depends on it.
+4. Keep the existing Google OAuth secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, OWNER_EMAIL, TOKEN_ENCRYPTION_KEY.
+5. Keep the existing Cloudflare bindings: AI, ASSETS and OAUTH_KV. The AI binding must continue to use the existing Workers AI model configuration.
+6. Keep your existing YouTube OAuth connection. Reconnect only if Google reports insufficient permissions.
+
+REPLACE THESE FILES
+- Replace the repository-root worker.js with this package's worker.js.
+- Replace public/index.html with this package's public/index.html.
+- Keep wrangler.jsonc as supplied; it preserves the existing Worker name, asset directory and AI binding.
+- Do not replace/delete any other project files or Cloudflare secrets.
+
+DEPLOY
+- Commit/push the replacement files to the existing GitHub repository, or upload them through your current GitHub workflow.
+- Deploy the existing Cloudflare Worker using your normal deployment method.
+- In Cloudflare Worker Settings > Bindings, verify AI, ASSETS and OAUTH_KV are still present.
+- Open the site, confirm the existing YouTube account still shows Connected, then open Autopilot.
+
+AUTOPILOT
+1. Enter your channel niche and topic.
+2. Run full Autopilot. It researches public competitor channels and estimates your best publishing slot from your own upload history.
+3. Cloudflare Workers AI creates the production pack and SEO metadata.
+4. The browser renders a 9:16 or 16:9 motion-graphics video and thumbnail locally.
+5. The Worker uploads the video and metadata to your connected YouTube channel and can set a future publishAt schedule.
+
+IMPORTANT LIMITS
+- The motion engine creates animated motion graphics, moving geometric/cartoon-style elements, text and captions. It is NOT cinematic text-to-video or generated photorealistic footage.
+- Video rendering happens on your device in the browser. Keep the Autopilot tab open and the device awake until rendering finishes. It cannot render unattended after the browser closes.
+- The browser recorder generally creates WebM. YouTube accepts video/* media uploads; browser codec support varies by device.
+- Uploads through this Worker are limited to 45 MB in this build. Render at 540p or shorten scenes if the file is too large; otherwise use YouTube Studio.
+- The publishing-time suggestion is a heuristic from upload timestamps and public view counts, not YouTube Studio's private “When your viewers are on YouTube” heatmap.
+- Competitor data is public only. Private competitor CTR, impressions, retention and revenue are unavailable.
+- Cloudflare Workers AI has a free daily neuron allowance, not unlimited use. Current Cloudflare documentation lists 10,000 neurons/day on Workers Free; usage above this is not free. Model availability and quotas can change.
+- YouTube API quota and channel upload limits apply. Scheduling uses YouTube's publishAt field and uploads the video as private first.
+- Review your title, description, thumbnail and audience setting. Only mark a video “Not made for kids” when it is genuinely not child-directed.
+
+NO PAID VIDEO/INFERENCE PROVIDER IS CONFIGURED BY THIS PACKAGE.

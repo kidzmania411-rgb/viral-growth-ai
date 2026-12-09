@@ -99,3 +99,16 @@ SECURITY
 - Do not delete OAUTH_KV or its existing data.
 
 This package does not deploy itself or change your Cloudflare account. Deploy it to your existing project; do not create a new Worker or delete existing data.
+
+
+VIRAL GROWTH AUTOPILOT — MOTION ENGINE ADDITION
+- New Autopilot page: public competitor research, AI strategy/production pack, title/description/tags, browser-rendered motion video, generated thumbnail, best-time estimate, and YouTube upload/scheduling.
+- Motion rendering is local in the browser using Canvas + MediaRecorder + Web Audio. It creates animated motion-graphics videos (WebM where supported), not cinematic AI-generated footage. No paid video API is used.
+- Keep the browser tab open and the device awake during rendering. This is not unattended cloud rendering.
+- The best-time estimate groups your upload history by Pakistan-local weekday/hour and average public views per day. It is a heuristic, not the private YouTube Studio viewer-online heatmap.
+- Scheduling uploads the video as private and sets YouTube status.publishAt. YouTube handles the scheduled publication after upload.
+- Worker upload size remains capped at 45 MB. If the file exceeds that limit, render at 540p or shorten the video, or upload via YouTube Studio.
+- Free service note: Cloudflare Workers AI and YouTube APIs are subject to their respective free quotas/limits. No third-party paid inference service is configured.
+- No cron-based autonomous rendering is possible in this build because the motion engine executes on the user's browser/device.
+
+See INSTALL.txt in this package for replacement and deployment instructions. The Autopilot motion renderer creates browser-rendered motion graphics (not cinematic text-to-video); the browser must remain open while rendering. Scheduled publication uses YouTube status.publishAt and uploads the video as private first. The estimated best time is based on the channel's own upload history, not YouTube Studio's private audience-online heatmap.
